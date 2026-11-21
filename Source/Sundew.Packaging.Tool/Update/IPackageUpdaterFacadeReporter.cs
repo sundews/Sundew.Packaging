@@ -18,5 +18,5 @@ public interface IPackageUpdaterFacadeReporter : IExceptionReporter
 
     void UpdatingProject(string project);
 
-    void CompletedPackageUpdate(List<MsBuildProject> msBuildProjects, bool argumentsSkipRestore, TimeSpan totalTime);
+    void CompletedPackageUpdate(List<MsBuildProject> msBuildProjects, bool skippedRestore, TimeSpan totalTime);
 }

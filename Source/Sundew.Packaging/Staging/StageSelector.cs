@@ -124,7 +124,7 @@ public static class StageSelector
             stages.Add((integrationStage, stage));
             stages.Add((developmentStage, stage));
 
-            var (matchingStage, match) = stages.Select(x => (source: x.Stage, match: x.Stage?.StageRegex?.Match(x.StageInput))).FirstOrDefault(x => x.match?.Success ?? false);
+            var (matchingStage, match) = stages.Select(x => (Source: x.Stage, Match: x.Stage?.StageRegex?.Match(x.StageInput))).FirstOrDefault(x => x.Match?.Success ?? false);
             if (matchingStage != null)
             {
                 var prefixGroup = match?.Groups[PrefixGroupName];

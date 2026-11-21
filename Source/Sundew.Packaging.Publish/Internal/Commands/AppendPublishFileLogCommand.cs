@@ -51,7 +51,7 @@ internal class AppendPublishFileLogCommand : IAppendPublishFileLogCommand
         if (match.Success)
         {
             var formatsAndFile = match.Groups[FormatGroupName].Captures.OfType<Capture>()
-                .Zip(match.Groups[FileNameGroupName].Captures.OfType<Capture>(), (formatCapture, fileCapture) => (format: formatCapture.Value, file: fileCapture.Value));
+                .Zip(match.Groups[FileNameGroupName].Captures.OfType<Capture>(), (formatCapture, fileCapture) => (Format: formatCapture.Value, File: fileCapture.Value));
             foreach ((string format, string file) in formatsAndFile)
             {
                 var filePath = Path.IsPathRooted(file) ? file : Path.Combine(workingDirectory, file);

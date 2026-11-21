@@ -23,7 +23,7 @@ public interface IPackageVersioner
     /// </summary>
     /// <param name="packageId">The package identifier.</param>
     /// <param name="nuGetVersion">The nu get version.</param>
-    /// <param name="combiningVersion">The combining version.</param>
+    /// <param name="versionFormat">The version format.</param>
     /// <param name="forceVersion">The force version.</param>
     /// <param name="versioningMode">The versioning mode.</param>
     /// <param name="selectedSource">The selected source.</param>
@@ -36,7 +36,7 @@ public interface IPackageVersioner
     NuGetVersion GetVersion(
         string packageId,
         NuGetVersion nuGetVersion,
-        string? combiningVersion,
+        string? versionFormat,
         string? forceVersion,
         VersioningMode versioningMode,
         SelectedStage selectedSource,

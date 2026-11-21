@@ -9,10 +9,9 @@ namespace Sundew.Packaging.RegularExpression;
 
 using System.Text.RegularExpressions;
 
-/// <summary>
-/// A regex for matching glob patterns.
-/// </summary>
-/// <seealso cref="System.Text.RegularExpressions.Regex" />
+/// <content>
+/// Contains the conversion of glob patterns to regular expressions and the factory method.
+/// </content>
 public sealed partial class GlobRegex
 {
     private const string Dot = ".";

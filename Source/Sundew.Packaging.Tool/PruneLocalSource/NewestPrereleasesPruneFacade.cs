@@ -46,26 +46,26 @@ public class NewestPrereleasesPruneFacade
                 {
                     if (x.EndsWith("*"))
                     {
-                        return (id: x.Substring(0, x.Length - 1), count: int.MaxValue);
+                        return (Id: x.Substring(0, x.Length - 1), Count: int.MaxValue);
                     }
 
-                    return (id: x, count: 1);
+                    return (Id: x, Count: 1);
                 })
                 .SelectAsync(
                     Parallelism.Default,
                     async idAndCount => (await
                     packageSearchResourceV3.SearchAsync(
-                        idAndCount.id,
+                        idAndCount.Id,
                         new SearchFilter(true),
                         0,
-                        idAndCount.count,
+                        idAndCount.Count,
                         NullLogger.Instance,
                         cancellationToken).ConfigureAwait(false))).ConfigureAwait(false))
             .SelectMany(x => x).ToList();
-        var packageIdentities = (await packages.SelectAsync(Parallelism.Default, async x => (package: x, versions: (await x.GetVersionsAsync().ConfigureAwait(false))
+        var packageIdentities = (await packages.SelectAsync(Parallelism.Default, async x => (Package: x, Versions: (await x.GetVersionsAsync().ConfigureAwait(false))
                 .OrderByDescending(x => x.Version)
                 .TakeWhile(x => x.Version.IsPrerelease))).ConfigureAwait(false))
-            .Select(x => x.versions.Select(y => new PackageIdentity(x.package.Identity.Id, y.Version)))
+            .Select(x => x.Versions.Select(y => new PackageIdentity(x.Package.Identity.Id, y.Version)))
             .SelectMany(x => x).ToList();
         packageIdentities.Select(x =>
         {

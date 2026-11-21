@@ -135,3 +135,11 @@ dotnet_style_qualification_for_field = false:silent
 dotnet_style_qualification_for_property = false:silent
 dotnet_style_qualification_for_method = false:silent
 dotnet_style_qualification_for_event = false:silent
+
+[Sundew.Base/**.cs]
+# These files belong to the Sundew.Base submodule and are compiled into Sundew.Packaging.Publish. The commit the submodule is at predates the move of Sundew.Base
+# to StyleCop.Analyzers 1.3, which reports the rules below in them. The submodule is checked in its own repository, so the rules are not applied to its files here.
+dotnet_diagnostic.SA1315.severity = none
+dotnet_diagnostic.SA1504.severity = none
+dotnet_diagnostic.SA1622.severity = none
+dotnet_diagnostic.SA1653.severity = none

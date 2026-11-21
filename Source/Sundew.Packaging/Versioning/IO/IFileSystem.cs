@@ -58,12 +58,14 @@ public interface IFileSystem
     /// </summary>
     /// <param name="path">The path.</param>
     /// <param name="recursive">if set to <c>true</c> [recursive].</param>
+    /// <returns><c>true</c>, if the directory was deleted, otherwise <c>false</c>.</returns>
     bool DeleteDirectory(string path, bool recursive);
 
     /// <summary>
     /// Deletes the file.
     /// </summary>
     /// <param name="path">The path.</param>
+    /// <returns><c>true</c>, if the file was deleted, otherwise <c>false</c>.</returns>
     bool DeleteFile(string path);
 
     /// <summary>
