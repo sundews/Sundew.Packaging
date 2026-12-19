@@ -14,12 +14,14 @@ using Sundew.Base;
 using Sundew.Base.Computation;
 using Sundew.Base.Time;
 using Sundew.CommandLine;
+using Sundew.Packaging.Git;
 using Sundew.Packaging.Tool.AwaitPublish;
 using Sundew.Packaging.Tool.Delete;
 using Sundew.Packaging.Tool.Diagnostics;
 using Sundew.Packaging.Tool.NuGet;
 using Sundew.Packaging.Tool.PruneLocalSource;
 using Sundew.Packaging.Tool.Push;
+using Sundew.Packaging.Tool.ReleaseNotes;
 using Sundew.Packaging.Tool.Update;
 using Sundew.Packaging.Tool.Update.MsBuild.NuGet;
 using Sundew.Packaging.Tool.Versioning;
@@ -45,6 +47,9 @@ public static class Program
         {
             var commandLineParser = new CommandLineParser<int, string>();
             commandLineParser.AddVerb(new StageBuildVerb(), ExecuteStageBuildAsync);
+            commandLineParser.AddVerb(new StageVerb(), ExecuteStageAsync);
+            commandLineParser.AddVerb(new VersionVerb(), ExecuteVersionAsync);
+            commandLineParser.AddVerb(new ReleaseNotesVerb(), ExecuteReleaseNotesAsync);
             commandLineParser.AddVerb(new PushVerb(), ExecutePushAsync);
             commandLineParser.AddVerb(new UpdateVerb(), ExecuteUpdateAsync);
             commandLineParser.AddVerb(new AwaitPublishVerb(), ExecuteAwaitPublishAsync);
@@ -110,6 +115,71 @@ public static class Program
                     consoleReporter);
                 await stageBuildFacade.GetVersionAsync(stageBuildVerb);
             });
+    }
+
+    private static async ValueTask<R<int, ParserError<string>>> ExecuteStageAsync(StageVerb stageVerb)
+    {
+        try
+        {
+            var consoleReporter = new ConsoleReporter(false);
+            var fileSystem = new Sundew.Packaging.Versioning.IO.FileSystem();
+            var stageFacade = new StageFacade(
+                new NuGetSettingsInitializationCommand(),
+                fileSystem,
+                new PackageVersionLogger(consoleReporter, fileSystem),
+                consoleReporter);
+            var result = await stageFacade.SelectStageAsync(stageVerb);
+            return R.From(result == 0, result, new ParserError<string>($"Stage error code: {result}"));
+        }
+        catch (Exception exception)
+        {
+            return R.Error(ParserError.From(exception.ToString()));
+        }
+    }
+
+    private static async ValueTask<R<int, ParserError<string>>> ExecuteVersionAsync(VersionVerb versionVerb)
+    {
+        try
+        {
+            var consoleReporter = new ConsoleReporter(false);
+            var consoleLogger = new ConsoleLogger();
+            var nuGetToLoggerAdapter = new NuGetToLoggerAdapter(consoleLogger);
+            var fileSystem = new Sundew.Packaging.Versioning.IO.FileSystem();
+            var versionFacade = new VersionFacade(
+                new ProjectPackageInfoProvider(consoleLogger),
+                new PackageVersioner(new PackageExistsCommand(nuGetToLoggerAdapter), new LatestPackageVersionCommand(consoleLogger, nuGetToLoggerAdapter), consoleLogger),
+                new NuGetSettingsInitializationCommand(),
+                new DateTimeProvider(),
+                fileSystem,
+                new PackageVersionLogger(consoleReporter, fileSystem),
+                consoleReporter);
+            var result = await versionFacade.GetVersionAsync(versionVerb);
+            return R.From(result == 0, result, new ParserError<string>($"Version error code: {result}"));
+        }
+        catch (Exception exception)
+        {
+            return R.Error(ParserError.From(exception.ToString()));
+        }
+    }
+
+    private static ValueTask<R<int, ParserError<string>>> ExecuteReleaseNotesAsync(ReleaseNotesVerb releaseNotesVerb)
+    {
+        try
+        {
+            var standardErrorLogger = new StandardErrorLogger();
+            var releaseNotesFacade = new ReleaseNotesFacade(
+                () => new ProjectPackageInfoProvider(standardErrorLogger),
+                new GitReleaseHistoryProvider(new GitCommandRunner()),
+                new Sundew.Packaging.Versioning.IO.FileSystem(),
+                Console.Out,
+                standardErrorLogger);
+            var result = releaseNotesFacade.WriteReleaseNotes(releaseNotesVerb);
+            return new ValueTask<R<int, ParserError<string>>>(R.From(result == 0, result, new ParserError<string>($"Release notes error code: {result}")));
+        }
+        catch (Exception exception)
+        {
+            return new ValueTask<R<int, ParserError<string>>>(R.Error(ParserError.From(exception.ToString())));
+        }
     }
 
     private static async ValueTask<R<int, ParserError<string>>> ExecuteDeleteAsync(DeleteVerb deleteVerb)

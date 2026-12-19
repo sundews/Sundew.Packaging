@@ -22,6 +22,10 @@ public class ProjectPackageInfoProvider : IProjectPackageInfoProvider
     private const string Debug = "Debug";
     private const string PackageId = "PackageId";
     private const string PackageVersion = "PackageVersion";
+    private const string SppReleaseTagFormat = "SppReleaseTagFormat";
+    private const string SppReleaseNoteTrailer = "SppReleaseNoteTrailer";
+    private const string SppPatchStep = "SppPatchStep";
+    private const string SppHotfix = "SppHotfix";
     private const string Version100 = "1.0.0";
     private readonly ILogger logger;
 
@@ -54,6 +58,16 @@ public class ProjectPackageInfoProvider : IProjectPackageInfoProvider
         var project = projectCollection.LoadProject(projectPath);
         var packageId = project.Properties.Where(p => p.Name == PackageId).FirstOrDefault()?.EvaluatedValue ?? Path.GetFileNameWithoutExtension(projectPath);
         var packageVersion = project.Properties.Where(p => p.Name == PackageVersion).FirstOrDefault()?.EvaluatedValue ?? Version100;
-        return new ProjectPackageInfo(packageId, packageVersion);
+        var releaseTagFormat = project.Properties.Where(p => p.Name == SppReleaseTagFormat).FirstOrDefault()?.EvaluatedValue;
+        var releaseNoteTrailer = project.Properties.Where(p => p.Name == SppReleaseNoteTrailer).FirstOrDefault()?.EvaluatedValue;
+        var patchStep = project.Properties.Where(p => p.Name == SppPatchStep).FirstOrDefault()?.EvaluatedValue;
+        var hotfix = project.Properties.Where(p => p.Name == SppHotfix).FirstOrDefault()?.EvaluatedValue;
+        return new ProjectPackageInfo(
+            packageId,
+            packageVersion,
+            string.IsNullOrWhiteSpace(releaseTagFormat) ? null : releaseTagFormat,
+            string.IsNullOrWhiteSpace(releaseNoteTrailer) ? null : releaseNoteTrailer!.Trim(),
+            string.IsNullOrWhiteSpace(patchStep) ? null : patchStep!.Trim(),
+            string.IsNullOrWhiteSpace(hotfix) ? null : hotfix!.Trim());
     }
 }

@@ -14,14 +14,40 @@
     <SppCopyLocalSourcePdbToSymbolCache Condition="'$(SppCopyLocalSourcePdbToSymbolCache)'==''">True</SppCopyLocalSourcePdbToSymbolCache>
     <SppCopyLocalSourcePdbToSymbolCache Condition="$(DefineConstants.Contains('SPP_DISABLE_COPY_LOCAL_SOURCE_PDB'))">False</SppCopyLocalSourcePdbToSymbolCache>
     <SppVersioningMode Condition="'$(SppVersioningMode)'==''">AutomaticLatestPatch</SppVersioningMode>
+    <SppPatchStep Condition="'$(SppPatchStep)'==''">1</SppPatchStep>
     <SppAddNuGetOrgSourceToLatestVersionSources Condition="'$(SppAddNuGetOrgSourceToLatestVersionSources)'==''">True</SppAddNuGetOrgSourceToLatestVersionSources>
     <SppAddAllSourcesToLatestVersionSources Condition="'$(SppAddAllSourcesToLatestVersionSources)'==''">True</SppAddAllSourcesToLatestVersionSources>
     <SppPruneSimilarPackageVersions Condition="'$(SppPruneSimilarPackageVersions)'==''">True</SppPruneSimilarPackageVersions>
+    <SppReleaseNoteTrailer Condition="'$(SppReleaseNoteTrailer)'==''">Release-Note</SppReleaseNoteTrailer>
     <_SppEnableTargets>false</_SppEnableTargets>
     <_SppBuildInfoFilePath>.vs/Spp/BuildInfo.sppd</_SppBuildInfoFilePath>
     <_SppPackageVersionsPath>.vs/Spp/Versions/</_SppPackageVersionsPath>
     <GetPackageVersionDependsOn>SppInitialize;SppGetPackageVersionForProjectReference;$(GetPackageVersionDependsOn)</GetPackageVersionDependsOn>
   </PropertyGroup>
+
+  <!-- Release tag mode: the git files that change when a commit is made, HEAD moves or a tag is fetched, found without running git.
+       They are inputs of the Visual Studio fast up-to-date check, so such a change builds the project and gives it a new version. -->
+  <PropertyGroup Condition="'$(SppReleaseTagFormat)' != '' AND '$(SppDisable)' != 'true' AND !$(DefineConstants.Contains('DISABLE_SPP'))">
+    <_SppGitWorkTreeRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SppGitWorkTreeRoot>
+    <_SppGitFileRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_SppGitFileRoot>
+    <_SppGitDir Condition="'$(_SppGitWorkTreeRoot)' != '' AND $(_SppGitWorkTreeRoot.Length) &gt;= $(_SppGitFileRoot.Length)">$([MSBuild]::EnsureTrailingSlash('$(_SppGitWorkTreeRoot)'))</_SppGitDir>
+    <_SppGitDir Condition="'$(_SppGitDir)' != ''">$(_SppGitDir).git/</_SppGitDir>
+    <_SppGitFileText Condition="'$(_SppGitDir)' == '' AND '$(_SppGitFileRoot)' != ''">$([System.IO.File]::ReadAllText('$(_SppGitFileRoot)/.git').Trim())</_SppGitFileText>
+    <_SppGitDir Condition="'$(_SppGitDir)' == '' AND $(_SppGitFileText.StartsWith('gitdir:'))">$([MSBuild]::NormalizeDirectory('$(_SppGitFileRoot)', '$(_SppGitFileText.Substring(7).Trim())'))</_SppGitDir>
+    <_SppGitCommonDir Condition="'$(_SppGitDir)' != '' AND Exists('$(_SppGitDir)commondir')">$([MSBuild]::NormalizeDirectory('$(_SppGitDir)', '$([System.IO.File]::ReadAllText('$(_SppGitDir)commondir').Trim())'))</_SppGitCommonDir>
+    <_SppGitCommonDir Condition="'$(_SppGitDir)' != '' AND '$(_SppGitCommonDir)' == ''">$(_SppGitDir)</_SppGitCommonDir>
+    <_SppGitHead Condition="'$(_SppGitDir)' != '' AND Exists('$(_SppGitDir)HEAD')">$([System.IO.File]::ReadAllText('$(_SppGitDir)HEAD').Trim())</_SppGitHead>
+    <_SppGitBranchRefFile Condition="$(_SppGitHead.StartsWith('ref:'))">$(_SppGitCommonDir)$(_SppGitHead.Substring(4).Trim())</_SppGitBranchRefFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_SppGitDir)' != ''">
+    <_SppGitInput Include="$(_SppGitDir)HEAD" Condition="Exists('$(_SppGitDir)HEAD')" />
+    <_SppGitInput Include="$(_SppGitBranchRefFile)" Condition="'$(_SppGitBranchRefFile)' != '' AND Exists('$(_SppGitBranchRefFile)')" />
+    <_SppGitInput Include="$(_SppGitCommonDir)packed-refs" Condition="Exists('$(_SppGitCommonDir)packed-refs')" />
+    <_SppGitInput Include="$(_SppGitCommonDir)reftable/tables.list" Condition="Exists('$(_SppGitCommonDir)reftable/tables.list')" />
+    <_SppGitInput Include="$(_SppGitCommonDir)refs/tags/**" Condition="Exists('$(_SppGitCommonDir)refs/tags')" />
+    <UpToDateCheckInput Include="@(_SppGitInput)" />
+  </ItemGroup>
 
   <UsingTask
     TaskName="PreparePublishTask"
@@ -61,6 +87,13 @@
           DependsOnTargets="SppGetBuildDateTime"
           BeforeTargets="PrepareForBuild;DispatchToInnerBuilds;SppPublishNuGet;GenerateNuspec"
           Condition="'$(_SppEnableTargets)' == 'true'">
+    <PropertyGroup>
+      <_SppGenerateReleaseNotes>False</_SppGenerateReleaseNotes>
+      <_SppGenerateReleaseNotes Condition="'$(SppReleaseTagFormat)' != '' AND '$(SppGenerateReleaseNotes)' != 'false' AND '$(PackageReleaseNotes)' == ''">True</_SppGenerateReleaseNotes>
+      <_SppReleaseNotesFile></_SppReleaseNotesFile>
+      <_SppReleaseNotesFile Condition="'$(SppReleaseNotesFile)' != '' AND '$(PackageReleaseNotes)' == ''">$([System.IO.Path]::Combine('$(MSBuildStartupDirectory)', '$(SppReleaseNotesFile)'))</_SppReleaseNotesFile>
+      <_SppReleaseHistoryCacheFilePath Condition="'$(SppReleaseTagFormat)' != ''">$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(NuspecOutputPath)', '$(MSBuildProjectName).spprh'))</_SppReleaseHistoryCacheFilePath>
+    </PropertyGroup>
     <PreparePublishTask
                  SolutionDir="$(_SppSolutionDir)"
                  BuildInfoFilePath="$(_SppBuildInfoFilePath)"
@@ -71,6 +104,8 @@
                  Version="$(Version)"
                  IsSourcePublishEnabled="$(SppEnablePublish)"
                  VersioningMode="$(SppVersioningMode)"
+                 PatchStep="$(SppPatchStep)"
+                 Hotfix="$(SppHotfix)"
                  LatestVersionSources="$(SppLatestVersionSources)"
                  AddNuGetOrgSourceToLatestVersionSources="$(SppAddNuGetOrgSourceToLatestVersionSources)"
                  AddAllSourcesToLatestVersionSources="$(SppAddAllSourcesToLatestVersionSources)"
@@ -92,12 +127,20 @@
                  MetadataFormat="$(SppMetadataFormat)"
                  Parameter="$(SppParameter)"
                  VersionFormat="$(SppVersionFormat)"
-                 ForceVersion="$(SppForceVersion)">
+                 ForceVersion="$(SppForceVersion)"
+                 ReleaseTagFormat="$(SppReleaseTagFormat)"
+                 ReleaseNoteTrailer="$(SppReleaseNoteTrailer)"
+                 GenerateReleaseNotes="$(_SppGenerateReleaseNotes)"
+                 ReleaseNotesFile="$(_SppReleaseNotesFile)"
+                 ReleaseHistoryCacheFilePath="$(_SppReleaseHistoryCacheFilePath)"
+                 ProjectDirectory="$(MSBuildProjectDirectory)">
       <Output PropertyName="_SppPackageVersion" TaskParameter="PackageVersion"/>
+      <Output PropertyName="_SppReleaseNotes" TaskParameter="ReleaseNotes"/>
     </PreparePublishTask>
     <PropertyGroup>
       <Version>$(_SppPackageVersion)</Version>
       <PackageVersion>$(_SppPackageVersion)</PackageVersion>
+      <PackageReleaseNotes Condition="'$(PackageReleaseNotes)' == '' AND '$(_SppReleaseNotes)' != ''">$(_SppReleaseNotes)</PackageReleaseNotes>
     </PropertyGroup>
   </Target>
 

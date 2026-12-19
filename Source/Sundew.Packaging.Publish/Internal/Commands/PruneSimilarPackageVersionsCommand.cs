@@ -9,7 +9,6 @@ namespace Sundew.Packaging.Publish.Internal.Commands;
 
 using System;
 using System.IO;
-using System.Text;
 using global::NuGet.Versioning;
 using Sundew.Packaging.Versioning.IO;
 using Sundew.Packaging.Versioning.Logging;
@@ -19,6 +18,7 @@ internal class PruneSimilarPackageVersionsCommand
     private const string AllFiles = "*.*";
     private const string Nupkg = ".nupkg";
     private const string Snupkg = ".snupkg";
+    private const string Symbols = ".symbols";
     private readonly IFileSystem fileSystem;
     private readonly ILogger logger;
 
@@ -31,21 +31,14 @@ internal class PruneSimilarPackageVersionsCommand
     public void Prune(string packagePath, string packageId, string version)
     {
         var nuGetVersion = NuGetVersion.Parse(version);
-        var stringBuilder = new StringBuilder(packageId).Append('.').Append(nuGetVersion.Major).Append('.').Append(nuGetVersion.Minor).Append('.').Append(nuGetVersion.Patch);
-        if (nuGetVersion.IsLegacyVersion)
-        {
-            stringBuilder.Append('.').Append(nuGetVersion.Revision);
-        }
-
-        var similarVersion = stringBuilder.ToString();
+        var packageIdPrefix = packageId + '.';
         foreach (var filePath in this.fileSystem.EnumerableFiles(Path.GetDirectoryName(packagePath), AllFiles, SearchOption.TopDirectoryOnly))
         {
             var extension = Path.GetExtension(filePath);
             var fileName = Path.GetFileNameWithoutExtension(filePath);
             if ((extension.Equals(Nupkg, StringComparison.OrdinalIgnoreCase) || extension.Equals(Snupkg, StringComparison.OrdinalIgnoreCase))
-                && fileName.StartsWith(similarVersion, StringComparison.OrdinalIgnoreCase)
-                && !fileName.EndsWith(version, StringComparison.OrdinalIgnoreCase)
-                && !fileName.EndsWith($"{version}.symbols", StringComparison.OrdinalIgnoreCase))
+                && fileName.StartsWith(packageIdPrefix, StringComparison.OrdinalIgnoreCase)
+                && IsSimilarVersion(fileName.Substring(packageIdPrefix.Length), nuGetVersion))
             {
                 try
                 {
@@ -57,5 +50,21 @@ internal class PruneSimilarPackageVersionsCommand
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A similar version has the same numbers (major, minor, patch and revision) but is not the same version.
+    /// The version is parsed, so that 1.3.10 is not taken as similar to 1.3.1.
+    /// </summary>
+    private static bool IsSimilarVersion(string fileVersionText, NuGetVersion nuGetVersion)
+    {
+        if (fileVersionText.EndsWith(Symbols, StringComparison.OrdinalIgnoreCase))
+        {
+            fileVersionText = fileVersionText.Substring(0, fileVersionText.Length - Symbols.Length);
+        }
+
+        return NuGetVersion.TryParse(fileVersionText, out var fileVersion)
+               && fileVersion.Version.Equals(nuGetVersion.Version)
+               && !VersionComparer.Default.Equals(fileVersion, nuGetVersion);
     }
 }

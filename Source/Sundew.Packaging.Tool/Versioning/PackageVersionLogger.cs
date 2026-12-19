@@ -67,12 +67,40 @@ public sealed class PackageVersionLogger
         string? outputFilePath,
         string? fileEncoding)
     {
+        this.Log(logFormats, packageId, publishInfo, workingDirectory, parameter, nuGetVersion, null, properties, outputFilePath, fileEncoding);
+    }
+
+    /// <summary>
+    /// Logs the specified log formats with additional named values.
+    /// </summary>
+    /// <param name="logFormats">The log formats.</param>
+    /// <param name="packageId">The package identifier.</param>
+    /// <param name="publishInfo">The publish information.</param>
+    /// <param name="workingDirectory">The working directory.</param>
+    /// <param name="parameter">The parameter.</param>
+    /// <param name="nuGetVersion">The nuget version.</param>
+    /// <param name="additionalValues">The additional named values, added after the standard names and before the properties.</param>
+    /// <param name="properties">The properties.</param>
+    /// <param name="outputFilePath">The output file path.</param>
+    /// <param name="fileEncoding">The file encoding.</param>
+    public void Log(
+        IReadOnlyList<string>? logFormats,
+        string packageId,
+        PublishInfo publishInfo,
+        string workingDirectory,
+        string parameter,
+        NuGetVersion? nuGetVersion,
+        IReadOnlyList<(string Name, object? Value)>? additionalValues,
+        IReadOnlyDictionary<string, string>? properties,
+        string? outputFilePath,
+        string? fileEncoding)
+    {
         if (logFormats == null)
         {
             return;
         }
 
-        var valueBuffer = new Buffer<object?>(LogNames.Length + properties?.Count ?? 0);
+        var valueBuffer = new Buffer<object?>(LogNames.Length + (additionalValues?.Count ?? 0) + (properties?.Count ?? 0));
         valueBuffer.Write(packageId);
         valueBuffer.Write(publishInfo.Version);
         valueBuffer.Write(publishInfo.FullVersion);
@@ -95,6 +123,15 @@ public sealed class PackageVersionLogger
         valueBuffer.Write(DoubleQuotes);
         valueBuffer.Write(Environment.NewLine);
         var logNames = LogNames.ToList();
+        if (additionalValues != null)
+        {
+            foreach (var (name, value) in additionalValues)
+            {
+                logNames.Add(name);
+                valueBuffer.Write(value);
+            }
+        }
+
         if (properties != null)
         {
             foreach (var property in properties)
@@ -102,6 +139,29 @@ public sealed class PackageVersionLogger
                 logNames.Add(property.Key);
                 valueBuffer.Write(property.Value);
             }
+        }
+
+        this.Log(logFormats, logNames, valueBuffer.ToArray(), outputFilePath, fileEncoding);
+    }
+
+    /// <summary>
+    /// Logs the specified log formats with the specified names and values.
+    /// </summary>
+    /// <param name="logFormats">The log formats.</param>
+    /// <param name="logNames">The names that the log formats can use.</param>
+    /// <param name="values">The values, in the order of the names.</param>
+    /// <param name="outputFilePath">The output file path.</param>
+    /// <param name="fileEncoding">The file encoding.</param>
+    public void Log(
+        IReadOnlyList<string>? logFormats,
+        IReadOnlyList<string> logNames,
+        object?[] values,
+        string? outputFilePath,
+        string? fileEncoding)
+    {
+        if (logFormats == null)
+        {
+            return;
         }
 
         foreach (var logFormat in logFormats)
@@ -121,7 +181,7 @@ public sealed class PackageVersionLogger
                     return;
                 }
 
-                var (log, isValid) = Format(match.Groups[LogFormat].Value, logNames, valueBuffer.ToArray());
+                var (log, isValid) = Format(match.Groups[LogFormat].Value, logNames, values);
                 if (isValid)
                 {
                     this.fileSystem.AppendAllText(filePath, log, EncodingHelper.GetEncoding(fileEncoding));
@@ -133,17 +193,44 @@ public sealed class PackageVersionLogger
             }
             else
             {
-                var (log, isValid) = Format(logFormat, logNames, valueBuffer.ToArray());
-                if (isValid)
+                var (log, _) = Format(logFormat, logNames, values);
+                this.logger.ReportMessage(log);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the names used by the specified log formats that are among the specified names.
+    /// </summary>
+    /// <param name="logFormats">The log formats.</param>
+    /// <param name="knownNames">The names that the formats can use.</param>
+    /// <param name="namesToFind">The names to find.</param>
+    /// <returns>The names to find that are used by a format, each name once.</returns>
+    internal static IReadOnlyList<string> GetUsedNames(IReadOnlyList<string>? logFormats, IReadOnlyList<string> knownNames, IReadOnlyList<string> namesToFind)
+    {
+        var usedNames = new List<string>();
+        if (logFormats == null)
+        {
+            return usedNames;
+        }
+
+        foreach (var logFormat in logFormats)
+        {
+            var match = RedirectFormat.Match(logFormat);
+            var format = match.Success ? match.Groups[LogFormat].Value : logFormat;
+            if (!NamedFormatString.TryCreate(format, knownNames, out _, out var unknownNames))
+            {
+                foreach (var unknownName in unknownNames)
                 {
-                    this.logger.ReportMessage(log);
-                }
-                else
-                {
-                    this.logger.ReportMessage(log);
+                    if (namesToFind.Contains(unknownName) && !usedNames.Contains(unknownName))
+                    {
+                        usedNames.Add(unknownName);
+                    }
                 }
             }
         }
+
+        return usedNames;
     }
 
     internal static (string Log, bool IsValid) Format(

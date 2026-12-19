@@ -32,7 +32,12 @@ public interface IPackageVersioner
     /// <param name="metadata">The metadata.</param>
     /// <param name="metadataFormat">The metadata format.</param>
     /// <param name="parameter">The parameter.</param>
+    /// <param name="releasedVersion">A version known to be released (e.g. from a release tag), which counts for the automatic modes as if the feeds contained it, or <c>null</c>.</param>
+    /// <param name="patchStep">The step in which <see cref="VersioningMode.AutomaticLatestPatch"/> counts ordinary patches: 1, 10 or 100 (see <see cref="PatchStep"/>). The other modes ignore it.</param>
+    /// <param name="isHotfix">A value indicating whether the version is a hotfix of <paramref name="releasedVersion"/>: its next patch, refused when a stable version already is in its room.</param>
+    /// <param name="otherReleasedVersions">Other stable versions known to be released (e.g. release tags that are not merged into HEAD), which a hotfix must not find in its room, or <c>null</c>.</param>
     /// <returns>The semantic version.</returns>
+    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format.</exception>
     NuGetVersion GetVersion(
         string packageId,
         NuGetVersion nuGetVersion,
@@ -44,5 +49,9 @@ public interface IPackageVersioner
         DateTime buildDateTime,
         string? metadata,
         string? metadataFormat,
-        string parameter);
+        string parameter,
+        NuGetVersion? releasedVersion = null,
+        int patchStep = PatchStep.Default,
+        bool isHotfix = false,
+        IReadOnlyList<NuGetVersion>? otherReleasedVersions = null);
 }

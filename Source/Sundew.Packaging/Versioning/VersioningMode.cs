@@ -10,7 +10,11 @@ namespace Sundew.Packaging.Versioning;
 /// <summary>Determines how packages are versioned.</summary>
 public enum VersioningMode
 {
-    /// <summary>Specifies that the patch component of the version number is set to the latest incremented by 1.</summary>
+    /// <summary>
+    /// Specifies that the patch component of the version number is set to the latest incremented by 1,
+    /// or with a patch step of 10 or 100 to the next multiple of the step after the latest, leaving room for hotfixes (see <see cref="PatchStep"/>).
+    /// It is the only mode that uses the patch step.
+    /// </summary>
     AutomaticLatestPatch,
 
     /// <summary>Specifies that the revision component of the version number is set to the latest incremented by 1.</summary>

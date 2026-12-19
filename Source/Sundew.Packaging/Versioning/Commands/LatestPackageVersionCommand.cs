@@ -29,6 +29,7 @@ public class LatestPackageVersionCommand : ILatestPackageVersionCommand
 {
     private const string Separator = ", ";
     private const string DeterminingLatestVersionFromSources = "Determining latest version from sources: ";
+    private const string DeterminingVersionsFromSources = "Determining the versions of the line from sources: ";
     private readonly ILogger nuGetLogger;
     private readonly Logging.ILogger? logger;
 
@@ -60,7 +61,50 @@ public class LatestPackageVersionCommand : ILatestPackageVersionCommand
         bool allowPrerelease)
     {
         this.logger?.LogInfo(new StringBuilder(DeterminingLatestVersionFromSources).AppendItems(sources, Separator).ToString());
-        var latestVersion = (await sources.SelectAsync(
+        var latestVersion = (await this.GetAllVersionsAsync(packageId, sources).ConfigureAwait(false))
+                .OrderByDescending(x => x)
+                .FirstOrDefault(x =>
+                    x.Major == nuGetVersion.Major
+                    && x.Minor == nuGetVersion.Minor
+                    && (x.Patch == nuGetVersion.Patch || !includePatchInMatch)
+                    && (!x.IsPrerelease || (allowPrerelease && x.IsPrerelease)));
+        if (latestVersion != null)
+        {
+            this.logger?.LogInfo($"SPP: Found latest version: {latestVersion}");
+        }
+        else
+        {
+            this.logger?.LogInfo("SPP: No version found");
+        }
+
+        return latestVersion;
+    }
+
+    /// <summary>
+    /// Gets the versions of the package on the sources with the Major.Minor of the specified version.
+    /// </summary>
+    /// <param name="packageId">The package identifier.</param>
+    /// <param name="sources">The sources.</param>
+    /// <param name="nuGetVersion">The version whose Major.Minor the versions must have.</param>
+    /// <param name="allowPrerelease">if set to <c>true</c> prereleases are included, otherwise only stable versions.</param>
+    /// <returns>An async task with the versions, highest first.</returns>
+    public async Task<IReadOnlyList<NuGetVersion>> GetMajorMinorVersions(
+        string packageId,
+        IReadOnlyList<PackageSource> sources,
+        NuGetVersion nuGetVersion,
+        bool allowPrerelease)
+    {
+        this.logger?.LogInfo(new StringBuilder(DeterminingVersionsFromSources).AppendItems(sources, Separator).ToString());
+        return (await this.GetAllVersionsAsync(packageId, sources).ConfigureAwait(false))
+            .Where(x => x.Major == nuGetVersion.Major && x.Minor == nuGetVersion.Minor && (allowPrerelease || !x.IsPrerelease))
+            .Distinct()
+            .OrderByDescending(x => x)
+            .ToList();
+    }
+
+    private async Task<IEnumerable<NuGetVersion>> GetAllVersionsAsync(string packageId, IReadOnlyList<PackageSource> sources)
+    {
+        return (await sources.SelectAsync(
                 Parallelism.Default,
                 async packageSource =>
                 {
@@ -85,22 +129,6 @@ public class LatestPackageVersionCommand : ILatestPackageVersionCommand
                     }
                 }))
                 .Where(x => x != default)
-                .SelectMany(x => x)
-                .OrderByDescending(x => x)
-                .FirstOrDefault(x =>
-                    x.Major == nuGetVersion.Major
-                    && x.Minor == nuGetVersion.Minor
-                    && (x.Patch == nuGetVersion.Patch || !includePatchInMatch)
-                    && (!x.IsPrerelease || (allowPrerelease && x.IsPrerelease)));
-        if (latestVersion != null)
-        {
-            this.logger?.LogInfo($"SPP: Found latest version: {latestVersion}");
-        }
-        else
-        {
-            this.logger?.LogInfo("SPP: No version found");
-        }
-
-        return latestVersion;
+                .SelectMany(x => x);
     }
 }

@@ -204,4 +204,100 @@ public class StageSelectorTests
         result.SymbolsApiKey.Should().Be(expectedSymbolSourceApiKey);
         result.Properties.Should().Equal(new Dictionary<string, string>() { { "Configuration", "Release" } });
     }
+
+    [Theory]
+    [InlineData("refs/heads/hotfix/1.3", "production", true)]
+    [InlineData("refs/tags/release", "production", false)]
+    [InlineData("refs/heads/release/1.3", "production", false)]
+    [InlineData("refs/heads/main", "integration", false)]
+    [InlineData("refs/heads/fix/1.3", "development", true)]
+    [InlineData("refs/heads/feature/login", "development", false)]
+    [InlineData("refs/heads/other", "local", false)]
+    public void Select_When_TheHotfixGroupTakesPartInTheMatch_Then_IsHotfixBranchShouldBeTrue(string stage, string expectedStageName, bool expectedIsHotfixBranch)
+    {
+        var result = StageSelector.Select(
+            stage,
+            @"refs/(heads/release/.+|tags/release|heads/(?<Hotfix>hotfix/.+)) => https://uri.com",
+            @"refs/heads/main => https://uri.com",
+            @"refs/heads/(?:feature/(?<Postfix>.+)|fix(?<Hotfix>)/.+) => https://uri.com",
+            "local-source",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            New.Mock<ISettings>(),
+            false,
+            true,
+            null,
+            null,
+            null);
+
+        result.StageName.Should().Be(expectedStageName);
+        result.IsHotfixBranch.Should().Be(expectedIsHotfixBranch);
+    }
+
+    [Theory]
+    [InlineData("Fix => release", false)]
+    [InlineData("Fix => hotfix release", true)]
+    public void Select_When_TheBuildIsPromoted_Then_IsHotfixBranchShouldComeFromTheHotfixGroupOfThePromotionRegex(string buildPromotionInput, bool expectedIsHotfixBranch)
+    {
+        var result = StageSelector.Select(
+            "refs/heads/main",
+            @"refs/(heads/(?<Hotfix>hotfix/.+)|tags/release) => https://uri.com",
+            @"refs/heads/main => https://uri.com",
+            null,
+            "local-source",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            New.Mock<ISettings>(),
+            false,
+            true,
+            null,
+            buildPromotionInput,
+            @"=>\s*(?<Hotfix>hotfix\s+)?release");
+
+        result.StageName.Should().Be("production");
+        result.BuildPromotion.Should().Be(BuildPromotion.Promoted);
+        result.IsHotfixBranch.Should().Be(expectedIsHotfixBranch);
+    }
+
+    [Theory]
+    [InlineData("refs/heads/hotfix/1.3", "Fix crash => release", "production", BuildPromotion.Promoted, true)]
+    [InlineData("refs/heads/hotfix/1.3", "Fix crash", "production", BuildPromotion.None, true)]
+    [InlineData("refs/heads/main", "Fix crash => release", "production", BuildPromotion.Promoted, false)]
+    [InlineData("refs/heads/release/1.3", "Fix crash => release", "production", BuildPromotion.Promoted, false)]
+    [InlineData("refs/heads/feature/login", "Fix crash => release", "production", BuildPromotion.Promoted, false)]
+    [InlineData("refs/heads/fix/1.3", "Fix crash => release", "production", BuildPromotion.Promoted, false)]
+    [InlineData("refs/heads/fix/1.3", "Fix crash", "development", BuildPromotion.None, true)]
+    public void Select_When_ABuildIsPromoted_Then_IsHotfixBranchShouldComeFromTheProductionStagesMatchOfTheRef(string stage, string buildPromotionInput, string expectedStageName, BuildPromotion expectedBuildPromotion, bool expectedIsHotfixBranch)
+    {
+        var result = StageSelector.Select(
+            stage,
+            @"refs/(heads/release/.+|tags/release|heads/(?<Hotfix>hotfix/.+)) => https://uri.com",
+            @"refs/heads/main => https://uri.com",
+            @"refs/heads/(?:feature/(?<Postfix>.+)|(?<Hotfix>fix/.+)) => https://uri.com",
+            "local-source",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            New.Mock<ISettings>(),
+            false,
+            true,
+            null,
+            buildPromotionInput,
+            @"=>\s*release");
+
+        result.StageName.Should().Be(expectedStageName);
+        result.BuildPromotion.Should().Be(expectedBuildPromotion);
+        result.IsHotfixBranch.Should().Be(expectedIsHotfixBranch);
+    }
 }

@@ -10,4 +10,10 @@ namespace Sundew.Packaging.Tool.Versioning.MsBuild;
 /// <summary>
 /// The id and version for a package.
 /// </summary>
-public record ProjectPackageInfo(string PackageId, string PackageVersion);
+/// <param name="PackageId">The package id.</param>
+/// <param name="PackageVersion">The package version.</param>
+/// <param name="ReleaseTagFormat">The release tag format of the project (the SppReleaseTagFormat property), or <c>null</c>.</param>
+/// <param name="ReleaseNoteTrailer">The release note trailer of the project (the SppReleaseNoteTrailer property), or <c>null</c>.</param>
+/// <param name="PatchStep">The patch step of the project (the SppPatchStep property), or <c>null</c>.</param>
+/// <param name="Hotfix">The hotfix setting of the project (the SppHotfix property), or <c>null</c>.</param>
+public record ProjectPackageInfo(string PackageId, string PackageVersion, string? ReleaseTagFormat = null, string? ReleaseNoteTrailer = null, string? PatchStep = null, string? Hotfix = null);

@@ -9,11 +9,13 @@ namespace Sundew.Packaging.Publish;
 
 using System;
 using System.IO;
+using System.Linq;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NuGet.Versioning;
 using Sundew.Base;
 using Sundew.Base.Time;
+using Sundew.Packaging.Git;
 using Sundew.Packaging.Publish.Internal;
 using Sundew.Packaging.Publish.Internal.Logging;
 using Sundew.Packaging.Source;
@@ -41,6 +43,7 @@ public class PreparePublishTask : Task
     private readonly NuGetToLoggerAdapter nuGetLogger;
     private readonly IPublishInfoProvider publishInfoProvider;
     private readonly PrereleaseDateTimeProvider prereleaseDateTimeProvider;
+    private readonly IGitReleaseHistoryProvider gitReleaseHistoryProvider;
 
     /// <summary>Initializes a new instance of the <see cref="PreparePublishTask"/> class.</summary>
     public PreparePublishTask()
@@ -60,7 +63,8 @@ public class PreparePublishTask : Task
         IPackageVersioner? packageVersioner,
         IDateTime? dateTime,
         INuGetVersionProvider? nuGetVersionProvider,
-        ILogger? logger)
+        ILogger? logger,
+        IGitReleaseHistoryProvider? gitReleaseHistoryProvider = null)
     {
         this.fileSystem = fileSystem;
         this.logger = logger ?? new MsBuildLogger(this.Log);
@@ -71,6 +75,7 @@ public class PreparePublishTask : Task
         this.nuGetVersionProvider = nuGetVersionProvider ?? new NuGetVersionProvider(this.fileSystem, this.logger);
         this.prereleaseDateTimeProvider = new PrereleaseDateTimeProvider(this.fileSystem, dateTime ?? new DateTimeProvider(), this.logger);
         this.latestVersionSourcesCommand = new LatestVersionSourcesCommand(this.fileSystem);
+        this.gitReleaseHistoryProvider = gitReleaseHistoryProvider ?? new GitReleaseHistoryProvider(new GitCommandRunner());
     }
 
     /// <summary>Gets or sets the solution dir.</summary>
@@ -303,6 +308,83 @@ public class PreparePublishTask : Task
     public string? ForceVersion { get; set; }
 
     /// <summary>
+    /// Gets or sets the patch step of the versioning mode AutomaticLatestPatch: 1 (the default), 10 or 100. With 10, ordinary patches are 1.3.0, 1.3.10, 1.3.20,
+    /// leaving 1.3.11 to 1.3.19 for hotfixes of 1.3.10. Any other value is an error.
+    /// </summary>
+    /// <value>
+    /// The patch step.
+    /// </value>
+    public string? PatchStep { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the version is a hotfix of the release tag base: empty (the default) is as the stage says, a hotfix is detected from the release tags on a hotfix branch
+    /// (the <c>Hotfix</c> group of the selected stage's pattern matched) and no other build is a hotfix; <c>auto</c> detects it also off a hotfix branch; <c>true</c> or <c>false</c> decide it.
+    /// A hotfix is the base with the next patch, refused when its room already has a stable version (on the feeds or tagged).
+    /// </summary>
+    /// <value>
+    /// The hotfix.
+    /// </value>
+    public string? Hotfix { get; set; }
+
+    /// <summary>
+    /// Gets or sets the release tag format (e.g. v.{Version}). When set, the highest stable release tag merged into HEAD is the base of the version,
+    /// and the release notes can be generated from the release note trailers of the commits.
+    /// </summary>
+    /// <value>
+    /// The release tag format.
+    /// </value>
+    public string? ReleaseTagFormat { get; set; }
+
+    /// <summary>
+    /// Gets or sets the name of the trailer that holds a release note in a commit message.
+    /// </summary>
+    /// <value>
+    /// The release note trailer.
+    /// </value>
+    public string? ReleaseNoteTrailer { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether release notes should be generated from the release note trailers, when <see cref="ReleaseTagFormat"/> is set.
+    /// </summary>
+    /// <value>
+    ///   <c>true</c> if release notes should be generated; otherwise, <c>false</c>.
+    /// </value>
+    public bool GenerateReleaseNotes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the release notes file. When the file exists, its text is the release notes.
+    /// </summary>
+    /// <value>
+    /// The release notes file.
+    /// </value>
+    public string? ReleaseNotesFile { get; set; }
+
+    /// <summary>
+    /// Gets or sets the path of the file that caches the release history of the project.
+    /// </summary>
+    /// <value>
+    /// The release history cache file path.
+    /// </value>
+    public string? ReleaseHistoryCacheFilePath { get; set; }
+
+    /// <summary>
+    /// Gets or sets the project directory, where the search for the git repository starts.
+    /// </summary>
+    /// <value>
+    /// The project directory.
+    /// </value>
+    public string? ProjectDirectory { get; set; }
+
+    /// <summary>
+    /// Gets the release notes from <see cref="ReleaseNotesFile"/> or from the release note trailers, or <c>null</c>.
+    /// </summary>
+    /// <value>
+    /// The release notes.
+    /// </value>
+    [Output]
+    public string? ReleaseNotes { get; private set; }
+
+    /// <summary>
     /// Gets the package version.
     /// </summary>
     /// <value>
@@ -325,9 +407,30 @@ public class PreparePublishTask : Task
             var referencedPackageVersionFilePath = this.ReferencedPackageVersionFilePath ?? throw new ArgumentNullException(nameof(this.ReferencedPackageVersionFilePath), $"{nameof(this.ReferencedPackageVersionFilePath)} was not initialized.");
             var buildDateTimeFilePath = Path.Combine(workingDirectory, this.BuildInfoFilePath ?? throw new ArgumentNullException(nameof(this.BuildInfoFilePath), $"{nameof(this.BuildInfoFilePath)} was not initialized."));
 
+            if (!Versioning.PatchStep.TryParse(this.PatchStep, out var patchStep))
+            {
+                this.logger.LogError($"SPP: SppPatchStep must be {Versioning.PatchStep.ValidStepsText}: {this.PatchStep}");
+                return false;
+            }
+
+            if (!Versioning.Hotfix.TryParse(this.Hotfix, out var hotfixMode))
+            {
+                this.logger.LogError($"SPP: SppHotfix must be empty (as the stage says: detect it on a hotfix branch), auto (detect it), true or false: {this.Hotfix}");
+                return false;
+            }
+
+            var hotfixSettingsError = Versioning.Hotfix.GetSettingsError(hotfixMode, patchStep, "SppHotfix", "SppPatchStep");
+            if (hotfixSettingsError != null)
+            {
+                this.logger.LogError($"SPP: {hotfixSettingsError}");
+                return false;
+            }
+
+            var releaseHistory = new ReleaseHistory(this);
             if (this.fileSystem.FileExists(publishInfoFilePath) && this.nuGetVersionProvider.Read(versionFilePath, out var version))
             {
                 this.PackageVersion = version;
+                this.ReleaseNotes = this.GetReleaseNotes(NuGetVersion.TryParse(version, out var cachedVersion) ? cachedVersion : null, releaseHistory);
                 return true;
             }
 
@@ -365,22 +468,176 @@ public class PreparePublishTask : Task
             {
                 var versioningMode = Versioning.VersioningMode.AutomaticLatestPatch;
                 this.VersioningMode?.TryParseEnum(out versioningMode, true);
+                var gitReleaseHistory = string.IsNullOrEmpty(this.ForceVersion) ? releaseHistory.Get() : null;
+                var releaseTagBaseVersion = gitReleaseHistory?.BaseVersion;
+                var isHotfix = false;
+                if (string.IsNullOrEmpty(this.ForceVersion))
+                {
+                    var hotfixModeDescription = Versioning.Hotfix.GetModeDescription(hotfixMode, selectedSource.IsHotfixBranch, selectedSource.StageName, patchStep, "SppHotfix");
+                    if (hotfixModeDescription != null)
+                    {
+                        this.logger.LogInfo($"SPP: {hotfixModeDescription}");
+                    }
+
+                    var hotfixResult = Versioning.Hotfix.Decide(hotfixMode, selectedSource.IsHotfixBranch, patchStep, versioningMode, this.VersionFormat, nuGetVersion, releaseTagBaseVersion, VersionBump.None, selectedSource.IsStableRelease, gitReleaseHistory, "SppHotfix", "SppPatchStep");
+                    if (!hotfixResult.TryGet(out isHotfix, out var hotfixError))
+                    {
+                        this.logger.LogError($"SPP: {hotfixError}");
+                        return false;
+                    }
+                }
+
+                if (releaseTagBaseVersion != null)
+                {
+                    var lineVersion = VersionLine.GetVersion(nuGetVersion, releaseTagBaseVersion, VersionBump.None, versioningMode, patchStep, isHotfix);
+                    this.logger.LogInfo($"SPP: Release tag base: {releaseTagBaseVersion}, version for the versioning mode: {lineVersion}");
+                    nuGetVersion = lineVersion;
+                }
+
+                if (isHotfix && releaseTagBaseVersion != null)
+                {
+                    this.logger.LogImportant($"SPP: {Versioning.Hotfix.GetDescription(releaseTagBaseVersion, patchStep, gitReleaseHistory)}");
+                }
+
                 var buildDateTime = this.prereleaseDateTimeProvider.GetBuildDateTime(buildDateTimeFilePath);
-                var packageVersion = this.packageVersioner.GetVersion(this.PackageId!, nuGetVersion, this.VersionFormat, this.ForceVersion, versioningMode, selectedSource, latestVersionSources, buildDateTime, this.Metadata, this.MetadataFormat, this.Parameter ?? string.Empty);
+                var packageVersion = this.packageVersioner.GetVersion(
+                    this.PackageId!,
+                    nuGetVersion,
+                    this.VersionFormat,
+                    this.ForceVersion,
+                    versioningMode,
+                    selectedSource,
+                    latestVersionSources,
+                    buildDateTime,
+                    this.Metadata,
+                    this.MetadataFormat,
+                    this.Parameter ?? string.Empty,
+                    releaseTagBaseVersion,
+                    patchStep,
+                    isHotfix,
+                    gitReleaseHistory?.UnmergedReleases.Select(x => x.Version).ToList());
                 var fullPackageVersion = packageVersion.ToFullString();
                 this.PublishInfo = this.publishInfoProvider.Save(publishInfoFilePath, selectedSource, packageVersion.ToNormalizedString(), packageVersion.ToFullString(), packageVersion.Metadata, this.IncludeSymbols);
                 this.nuGetVersionProvider.Save(versionFilePath, referencedPackageVersionFilePath, fullPackageVersion);
                 this.PackageVersion = fullPackageVersion;
+                this.ReleaseNotes = this.GetReleaseNotes(packageVersion, releaseHistory);
                 return true;
             }
 
             this.logger.LogError($"Could not parse package version: {this.Version}");
             return false;
         }
+        catch (VersioningException e)
+        {
+            this.logger.LogError($"SPP: {e.Message}");
+            return false;
+        }
         catch (Exception e)
         {
             this.logger.LogError(e.ToString());
             return false;
+        }
+    }
+
+    private string? GetReleaseNotes(NuGetVersion? packageVersion, ReleaseHistory releaseHistory)
+    {
+        if (!string.IsNullOrWhiteSpace(this.ReleaseNotesFile))
+        {
+            if (this.fileSystem.FileExists(this.ReleaseNotesFile!))
+            {
+                this.logger.LogInfo($"SPP: Using the release notes from: {this.ReleaseNotesFile}");
+                var releaseNotes = this.fileSystem.ReadAllText(this.ReleaseNotesFile!).Trim();
+                return releaseNotes.Length > 0 ? releaseNotes : null;
+            }
+
+            this.logger.LogMessage($"SPP: The release notes file does not exist: {this.ReleaseNotesFile}");
+        }
+
+        if (!this.GenerateReleaseNotes)
+        {
+            return null;
+        }
+
+        var gitReleaseHistory = releaseHistory.Get();
+        if (gitReleaseHistory == null || !gitReleaseHistory.HasNotes || !releaseHistory.HasValidTrailer)
+        {
+            return null;
+        }
+
+        return gitReleaseHistory.FormatReleaseNotes(packageVersion, packageVersion?.ToNormalizedString() ?? string.Empty);
+    }
+
+    private GitReleaseHistory? ReadReleaseHistory(out bool hasValidTrailer)
+    {
+        hasValidTrailer = true;
+        if (string.IsNullOrWhiteSpace(this.ReleaseTagFormat))
+        {
+            return null;
+        }
+
+        if (!Git.ReleaseTagFormat.Create(this.ReleaseTagFormat).TryGet(out var releaseTagFormat, out var formatError))
+        {
+            this.logger.LogWarning($"SPP: {formatError}");
+            return null;
+        }
+
+        var directory = string.IsNullOrWhiteSpace(this.ProjectDirectory) ? this.fileSystem.GetCurrentDirectory() : this.ProjectDirectory!;
+        var trailer = string.IsNullOrWhiteSpace(this.ReleaseNoteTrailer) ? GitReleaseHistoryReader.DefaultTrailer : this.ReleaseNoteTrailer!.Trim();
+        if (!GitReleaseHistoryReader.IsValidTrailer(trailer))
+        {
+            hasValidTrailer = false;
+            var message = $"SPP: The release note trailer name must consist of letters, digits and dashes: {trailer}. The release tag base is still used, but no release notes are generated from the trailers.";
+            if (this.GenerateReleaseNotes)
+            {
+                this.logger.LogWarning(message);
+            }
+            else
+            {
+                this.logger.LogMessage(message);
+            }
+
+            trailer = GitReleaseHistoryReader.DefaultTrailer;
+        }
+
+        var result = this.gitReleaseHistoryProvider.Get(directory, releaseTagFormat, trailer, string.IsNullOrWhiteSpace(this.ReleaseHistoryCacheFilePath) ? null : this.ReleaseHistoryCacheFilePath);
+        if (!result.TryGet(out var gitReleaseHistory, out var error))
+        {
+            this.logger.LogMessage($"SPP: No release tag base or release notes from git, versioning as without {nameof(this.ReleaseTagFormat)}: {error}");
+            return null;
+        }
+
+        if (gitReleaseHistory.BaseVersion == null)
+        {
+            this.logger.LogMessage($"SPP: No stable release tag matching {releaseTagFormat.Glob} is merged into HEAD, versioning as without {nameof(this.ReleaseTagFormat)}.");
+        }
+
+        return gitReleaseHistory;
+    }
+
+    private sealed class ReleaseHistory
+    {
+        private readonly PreparePublishTask preparePublishTask;
+        private bool isRead;
+        private GitReleaseHistory? gitReleaseHistory;
+
+        public ReleaseHistory(PreparePublishTask preparePublishTask)
+        {
+            this.preparePublishTask = preparePublishTask;
+        }
+
+        public bool HasValidTrailer { get; private set; } = true;
+
+        public GitReleaseHistory? Get()
+        {
+            if (this.isRead)
+            {
+                return this.gitReleaseHistory;
+            }
+
+            this.isRead = true;
+            this.gitReleaseHistory = this.preparePublishTask.ReadReleaseHistory(out var hasValidTrailer);
+            this.HasValidTrailer = hasValidTrailer;
+            return this.gitReleaseHistory;
         }
     }
 }

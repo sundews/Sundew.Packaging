@@ -32,4 +32,18 @@ public interface ILatestPackageVersionCommand
         NuGetVersion nuGetVersion,
         bool includePatchInMatch,
         bool allowPrerelease);
+
+    /// <summary>
+    /// Gets the versions of the package on the sources with the Major.Minor of the specified version.
+    /// </summary>
+    /// <param name="packageId">The package identifier.</param>
+    /// <param name="sources">The sources.</param>
+    /// <param name="nuGetVersion">The version whose Major.Minor the versions must have.</param>
+    /// <param name="allowPrerelease">if set to <c>true</c> prereleases are included, otherwise only stable versions.</param>
+    /// <returns>An async task with the versions, highest first.</returns>
+    Task<IReadOnlyList<NuGetVersion>> GetMajorMinorVersions(
+        string packageId,
+        IReadOnlyList<PackageSource> sources,
+        NuGetVersion nuGetVersion,
+        bool allowPrerelease);
 }

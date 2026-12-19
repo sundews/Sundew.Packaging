@@ -50,4 +50,32 @@ public class PruneSimilarPackageVersionsCommandTests
             this.fileSystem.Verify(x => x.DeleteFile(s), Times.Never);
         }
     }
+
+    [Theory]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1-u20210325-201048-pre.nupkg", true)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1-u20210325-201048-pre.symbols.nupkg", true)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1-u20210325-201048-pre.snupkg", true)]
+    [InlineData("1.3.1-u20210325-221048-pre", "Sundew.Packaging.Publish.1.3.1.nupkg", true)]
+    [InlineData("1.3.1-u20210325-221048-pre", "Sundew.Packaging.Publish.1.3.1.symbols.nupkg", true)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1.nupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1.symbols.nupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.10.nupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.19-u20210325-201048-pre.nupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.100.snupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1.5.nupkg", false)]
+    [InlineData("1.3.1.5", "Sundew.Packaging.Publish.1.3.1.50.nupkg", false)]
+    [InlineData("1.3.1.5", "Sundew.Packaging.Publish.1.3.1.5-u20210325-201048-pre.nupkg", true)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.Tool.1.3.1-u20210325-201048-pre.nupkg", false)]
+    [InlineData("1.3.1", "Sundew.Packaging.Publish.1.3.1-u20210325-201048-pre.txt", false)]
+    public void Prune_When_FileHasVersion_Then_OnlyOtherVersionsWithTheSameNumbersShouldBeDeleted(string version, string fileName, bool expectedDeleted)
+    {
+        var filePath = Path.Combine(@"c:\AnyPackagePath", fileName);
+        this.fileSystem
+            .Setup(x => x.EnumerableFiles(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<SearchOption>()))
+            .Returns([filePath]);
+
+        this.testee.Prune(Path.Combine(@"c:\AnyPackagePath", $"{AnyPackageId}.{version}.nupkg"), AnyPackageId, version);
+
+        this.fileSystem.Verify(x => x.DeleteFile(filePath), expectedDeleted ? Times.Once() : Times.Never());
+    }
 }

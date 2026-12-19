@@ -9,6 +9,7 @@ namespace Sundew.Packaging.Versioning;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using global::NuGet.Configuration;
@@ -63,7 +64,12 @@ public class PackageVersioner : IPackageVersioner
     /// <param name="metadata">The metadata.</param>
     /// <param name="metadataFormat">The metadata format.</param>
     /// <param name="parameter">The parameter.</param>
+    /// <param name="releasedVersion">A version known to be released (e.g. from a release tag), which counts for the automatic modes as if the feeds contained it, or <c>null</c>.</param>
+    /// <param name="patchStep">The step in which <see cref="VersioningMode.AutomaticLatestPatch"/> counts ordinary patches: 1, 10 or 100 (see <see cref="PatchStep"/>). The other modes ignore it.</param>
+    /// <param name="isHotfix">A value indicating whether the version is a hotfix of <paramref name="releasedVersion"/>: its next patch, refused when a stable version already is in its room.</param>
+    /// <param name="otherReleasedVersions">Other stable versions known to be released (e.g. release tags that are not merged into HEAD), which a hotfix must not find in its room, or <c>null</c>.</param>
     /// <returns>The version.</returns>
+    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format.</exception>
     public NuGetVersion GetVersion(
         string packageId,
         NuGetVersion nuGetVersion,
@@ -75,8 +81,17 @@ public class PackageVersioner : IPackageVersioner
         DateTime buildDateTime,
         string? metadata,
         string? metadataFormat,
-        string parameter)
+        string parameter,
+        NuGetVersion? releasedVersion = null,
+        int patchStep = PatchStep.Default,
+        bool isHotfix = false,
+        IReadOnlyList<NuGetVersion>? otherReleasedVersions = null)
     {
+        if (!PatchStep.IsValid(patchStep))
+        {
+            throw new ArgumentOutOfRangeException(nameof(patchStep), patchStep, $"The patch step must be {PatchStep.ValidStepsText}.");
+        }
+
         if (!forceVersion.IsNullOrEmpty())
         {
             var versionFormatter = NamedFormatString.Create(forceVersion, VersionFormatNames);
@@ -85,6 +100,11 @@ public class PackageVersioner : IPackageVersioner
                 this.logger.LogImportant($"SPP: Forced version to: {forcedVersion}");
                 return forcedVersion;
             }
+        }
+
+        if (isHotfix && !versionFormat.IsNullOrEmpty())
+        {
+            throw new VersioningException($"A hotfix cannot use a version format, which versions as {VersioningMode.NoChange}: {versionFormat}.");
         }
 
         if (!versionFormat.IsNullOrEmpty())
@@ -102,13 +122,28 @@ public class PackageVersioner : IPackageVersioner
         var versionMetadata = this.GetMetadata(metadata, metadataFormat, selectedSource, buildDateTime, parameter);
         return versioningMode switch
         {
-            VersioningMode.AutomaticLatestPatch => this.GetAutomaticLatestPatchVersion(buildDateTime, packageId, nuGetVersion, selectedSource, latestVersionSources, metadata, parameter, versionMetadata),
-            VersioningMode.AutomaticLatestRevision => this.GetAutomaticLatestRevisionVersion(buildDateTime, packageId, nuGetVersion, selectedSource, latestVersionSources, metadata, parameter, versionMetadata),
+            VersioningMode.AutomaticLatestPatch when isHotfix => this.GetHotfixVersion(buildDateTime, packageId, selectedSource, latestVersionSources, metadata, parameter, versionMetadata, releasedVersion, patchStep, otherReleasedVersions),
+            VersioningMode.AutomaticLatestPatch => this.GetAutomaticLatestPatchVersion(buildDateTime, packageId, nuGetVersion, selectedSource, latestVersionSources, metadata, parameter, versionMetadata, releasedVersion, patchStep),
+            VersioningMode.AutomaticLatestRevision => this.GetAutomaticLatestRevisionVersion(buildDateTime, packageId, nuGetVersion, selectedSource, latestVersionSources, metadata, parameter, versionMetadata, releasedVersion),
             VersioningMode.IncrementPatchIfStableExistForPrerelease => this.GetIncrementPatchIfStableExistForPrereleaseVersion(buildDateTime, packageId, nuGetVersion, selectedSource, latestVersionSources, metadata, parameter, versionMetadata),
             VersioningMode.AlwaysIncrementPatch => this.GetIncrementPatchVersion(buildDateTime, nuGetVersion, selectedSource, metadata, parameter, versionMetadata),
             VersioningMode.NoChange => this.GetNoChangeVersion(buildDateTime, nuGetVersion, selectedSource, metadata, parameter, versionMetadata),
             _ => throw new ArgumentOutOfRangeException(nameof(versioningMode), versioningMode, $"Unsupported versioning mode: {versioningMode}"),
         };
+    }
+
+    private static NuGetVersion? GetLatestVersion(NuGetVersion? latestVersion, NuGetVersion? releasedVersion, NuGetVersion nuGetVersion, bool includePatchInMatch)
+    {
+        if (releasedVersion == null
+            || releasedVersion.IsPrerelease
+            || releasedVersion.Major != nuGetVersion.Major
+            || releasedVersion.Minor != nuGetVersion.Minor
+            || (includePatchInMatch && releasedVersion.Patch != nuGetVersion.Patch))
+        {
+            return latestVersion;
+        }
+
+        return latestVersion == null || releasedVersion.Version > latestVersion.Version ? releasedVersion : latestVersion;
     }
 
     private NuGetVersion GetAutomaticLatestPatchVersion(
@@ -119,24 +154,70 @@ public class PackageVersioner : IPackageVersioner
         IReadOnlyList<PackageSource> latestVersionSources,
         string metadata,
         string parameter,
-        string versionMetadata)
+        string versionMetadata,
+        NuGetVersion? releasedVersion,
+        int patchStep)
     {
         var latestVersionTask = this.latestPackageVersionCommand.GetLatestMajorMinorVersion(packageId, latestVersionSources, nugetVersion, false, false);
         latestVersionTask.Wait();
-        var latestVersion = latestVersionTask.Result;
-        var patchIncrement = 1;
-        if (latestVersion == null)
-        {
-            patchIncrement = 0;
-            latestVersion = nugetVersion;
-        }
-
+        var latestVersion = GetLatestVersion(latestVersionTask.Result, releasedVersion, nugetVersion, false);
+        var patch = latestVersion == null ? nugetVersion.Patch : PatchStep.GetBoundary(latestVersion.Patch, patchStep);
+        latestVersion ??= nugetVersion;
         if (selectedSource.IsStableRelease)
         {
-            return new NuGetVersion(latestVersion.Major, latestVersion.Minor, latestVersion.Patch + patchIncrement, default(string), versionMetadata);
+            return new NuGetVersion(latestVersion.Major, latestVersion.Minor, patch, default(string), versionMetadata);
         }
 
-        return new NuGetVersion(latestVersion.Major, latestVersion.Minor, latestVersion.Patch + patchIncrement, this.GetPrereleasePostfix(buildDateTime, selectedSource, metadata, parameter), versionMetadata);
+        return new NuGetVersion(latestVersion.Major, latestVersion.Minor, patch, this.GetPrereleasePostfix(buildDateTime, selectedSource, metadata, parameter), versionMetadata);
+    }
+
+    private NuGetVersion GetHotfixVersion(
+        DateTime buildDateTime,
+        string packageId,
+        SelectedStage selectedSource,
+        IReadOnlyList<PackageSource> latestVersionSources,
+        string metadata,
+        string parameter,
+        string versionMetadata,
+        NuGetVersion? baseVersion,
+        int patchStep,
+        IReadOnlyList<NuGetVersion>? otherReleasedVersions)
+    {
+        if (baseVersion == null || baseVersion.IsPrerelease)
+        {
+            throw new VersioningException($"A hotfix needs a stable base, the release it fixes: {(baseVersion == null ? "none" : baseVersion.ToNormalizedString())}.");
+        }
+
+        var hotfixPatch = baseVersion.Patch + 1;
+        if (hotfixPatch >= PatchStep.GetBoundary(baseVersion.Patch, patchStep))
+        {
+            throw new VersioningException(
+                $"No hotfix of {baseVersion} is possible with patch step {patchStep}: its room is full, {baseVersion.Major}.{baseVersion.Minor}.{hotfixPatch} is the next ordinary patch. {Hotfix.RoomAdvice}");
+        }
+
+        var feedVersionsTask = this.latestPackageVersionCommand.GetMajorMinorVersions(packageId, latestVersionSources, baseVersion, false);
+        feedVersionsTask.Wait();
+        var versionsInRoom = (feedVersionsTask.Result ?? Array.Empty<NuGetVersion>())
+            .Concat(otherReleasedVersions ?? Array.Empty<NuGetVersion>())
+            .Where(x => !x.IsPrerelease && PatchStep.IsInRoom(x, baseVersion, patchStep))
+            .Select(x => x.ToNormalizedString())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(NuGetVersion.Parse)
+            .OrderBy(x => x)
+            .ToList();
+        if (versionsInRoom.Count > 0)
+        {
+            throw new VersioningException(
+                $"A hotfix of {baseVersion} is refused: {string.Join(", ", versionsInRoom.Select(x => x.ToNormalizedString()))} already {(versionsInRoom.Count == 1 ? "is" : "are")} in its room ({Hotfix.GetRoomText(baseVersion, patchStep)}): {baseVersion} already has a hotfix. {Hotfix.RoomAdvice}");
+        }
+
+        this.logger.LogImportant($"SPP: {Hotfix.GetDescription(baseVersion, patchStep, null)}: {baseVersion.Major}.{baseVersion.Minor}.{hotfixPatch}");
+        if (selectedSource.IsStableRelease)
+        {
+            return new NuGetVersion(baseVersion.Major, baseVersion.Minor, hotfixPatch, default(string), versionMetadata);
+        }
+
+        return new NuGetVersion(baseVersion.Major, baseVersion.Minor, hotfixPatch, this.GetPrereleasePostfix(buildDateTime, selectedSource, metadata, parameter), versionMetadata);
     }
 
     private NuGetVersion GetAutomaticLatestRevisionVersion(
@@ -147,11 +228,12 @@ public class PackageVersioner : IPackageVersioner
         IReadOnlyList<PackageSource> latestVersionSources,
         string metadata,
         string parameter,
-        string versionMetadata)
+        string versionMetadata,
+        NuGetVersion? releasedVersion)
     {
         var latestVersionTask = this.latestPackageVersionCommand.GetLatestMajorMinorVersion(packageId, latestVersionSources, nugetVersion, true, false);
         latestVersionTask.Wait();
-        var latestVersion = latestVersionTask.Result;
+        var latestVersion = GetLatestVersion(latestVersionTask.Result, releasedVersion, nugetVersion, true);
         var revisionIncrement = 1;
         if (latestVersion == null)
         {

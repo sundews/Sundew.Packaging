@@ -19,7 +19,8 @@ using Sundew.Packaging.Versioning.NuGet.Configuration;
 
 /// <summary>Adds a local source to the specified NuGet.Config.</summary>
 /// <seealso cref="INuGetSettingsInitializationCommand" />
-public class NuGetSettingsInitializationCommand : INuGetSettingsInitializationCommand
+/// <seealso cref="INuGetSettingsLoadCommand" />
+public class NuGetSettingsInitializationCommand : INuGetSettingsInitializationCommand, INuGetSettingsLoadCommand
 {
     internal const string NuGetConfigFileName = "NuGet.Config";
     internal const string PackageSourcesText = "packageSources";
@@ -84,5 +85,19 @@ public class NuGetSettingsInitializationCommand : INuGetSettingsInitializationCo
         }
 
         return new NuGetSettings(new PackageSource(localSource), defaultSettings, packageSources);
+    }
+
+    /// <summary>Loads the NuGet settings for the specified directory without creating the local source or changing a NuGet.Config.</summary>
+    /// <param name="workingDirectory">The working directory.</param>
+    /// <param name="localSourceName">The local source name.</param>
+    /// <param name="localSource">The local source used when no source with the local source name is configured.</param>
+    /// <returns>The NuGet settings.</returns>
+    public NuGetSettings Load(string workingDirectory, string localSourceName, string localSource)
+    {
+        var defaultSettings = this.settingsFactory.LoadDefaultSettings(workingDirectory);
+        var packageSourceProvider = new PackageSourceProvider(defaultSettings);
+        var packageSources = packageSourceProvider.LoadPackageSources().ToArray();
+        var localPackageSource = packageSources.TryFindSourceByName(localSourceName);
+        return new NuGetSettings(localPackageSource ?? new PackageSource(localSource), defaultSettings, packageSources);
     }
 }

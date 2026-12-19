@@ -18,7 +18,8 @@ using Sundew.Packaging.Versioning;
 /// <seealso cref="Sundew.CommandLine.IVerb" />
 public class StageBuildVerb : IVerb
 {
-    private readonly List<string> outputFormats;
+    private readonly StageSelectionOptions stageSelection;
+    private readonly OutputOptions output;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StageBuildVerb"/> class.
@@ -26,8 +27,8 @@ public class StageBuildVerb : IVerb
     public StageBuildVerb()
     {
         this.ProjectFile = string.Empty;
-        this.Stage = string.Empty;
-        this.outputFormats = new List<string>();
+        this.stageSelection = new StageSelectionOptions();
+        this.output = new OutputOptions();
     }
 
     /// <summary>
@@ -51,6 +52,7 @@ public class StageBuildVerb : IVerb
     /// <param name="versionFormat">The version format.</param>
     /// <param name="forceVersion">The force version.</param>
     /// <param name="outputFormats">The output formats.</param>
+    /// <param name="patchStep">The patch step.</param>
     public StageBuildVerb(
         string packageInfo,
         string stage,
@@ -69,16 +71,11 @@ public class StageBuildVerb : IVerb
         string? metadata = null,
         string? versionFormat = null,
         string? forceVersion = null,
-        List<string>? outputFormats = null)
+        List<string>? outputFormats = null,
+        string? patchStep = null)
     {
         this.ProjectFile = packageInfo;
-        this.Stage = stage;
-        this.Production = production;
-        this.Integration = integration;
-        this.Development = development;
-        this.NoStageProperties = fallback;
-        this.BuildPromotionInput = buildPromotionInput;
-        this.BuildPromotionRegex = buildPromotionRegex;
+        this.stageSelection = new StageSelectionOptions(stage, production, integration, development, fallback, buildPromotionInput, buildPromotionRegex);
         this.Configuration = configuration;
         this.WorkingDirectory = workingDirectory;
         this.VersioningMode = versioningMode;
@@ -88,7 +85,8 @@ public class StageBuildVerb : IVerb
         this.Metadata = metadata;
         this.VersionFormat = versionFormat;
         this.ForceVersion = forceVersion;
-        this.outputFormats = outputFormats ?? new List<string>();
+        this.PatchStep = patchStep;
+        this.output = new OutputOptions(outputFormats);
     }
 
     /// <summary>
@@ -137,7 +135,7 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The stage.
     /// </value>
-    public string Stage { get; private set; }
+    public string Stage => this.stageSelection.Stage;
 
     /// <summary>
     /// Gets the production.
@@ -145,7 +143,7 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The production.
     /// </value>
-    public string? Production { get; private set; }
+    public string? Production => this.stageSelection.Production;
 
     /// <summary>
     /// Gets the integration.
@@ -153,7 +151,7 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The integration.
     /// </value>
-    public string? Integration { get; private set; }
+    public string? Integration => this.stageSelection.Integration;
 
     /// <summary>
     /// Gets the development.
@@ -161,7 +159,7 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The development.
     /// </value>
-    public string? Development { get; private set; }
+    public string? Development => this.stageSelection.Development;
 
     /// <summary>
     /// Gets the fallback.
@@ -169,17 +167,17 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The fallback.
     /// </value>
-    public string? NoStageProperties { get; private set; }
+    public string? NoStageProperties => this.stageSelection.NoStageProperties;
 
     /// <summary>
     /// Gets the build promotion input.
     /// </summary>
-    public string? BuildPromotionInput { get; private set; }
+    public string? BuildPromotionInput => this.stageSelection.BuildPromotionInput;
 
     /// <summary>
     /// Gets the build promotion regex.
     /// </summary>
-    public string? BuildPromotionRegex { get; private set; }
+    public string? BuildPromotionRegex => this.stageSelection.BuildPromotionRegex;
 
     /// <summary>
     /// Gets the configuration.
@@ -204,6 +202,14 @@ public class StageBuildVerb : IVerb
     /// The versioning mode.
     /// </value>
     public VersioningMode VersioningMode { get; private set; }
+
+    /// <summary>
+    /// Gets the patch step of AutomaticLatestPatch (1, 10 or 100), used instead of the SppPatchStep property of the project when not empty.
+    /// </summary>
+    /// <value>
+    /// The patch step.
+    /// </value>
+    public string? PatchStep { get; private set; }
 
     /// <summary>
     /// Gets the prerelease prefix.
@@ -256,7 +262,7 @@ public class StageBuildVerb : IVerb
     /// <summary>
     /// Gets the file encoding.
     /// </summary>
-    public string? FileEncoding { get; private set; }
+    public string? FileEncoding => this.output.FileEncoding;
 
     /// <summary>
     /// Gets the output formats.
@@ -264,18 +270,17 @@ public class StageBuildVerb : IVerb
     /// <value>
     /// The output formats.
     /// </value>
-    public IReadOnlyList<string>? OutputFormats => this.outputFormats;
+    public IReadOnlyList<string>? OutputFormats => this.output.OutputFormats;
 
     /// <summary>
     /// Gets the output file.
     /// </summary>
-    public string? OutputFilePath { get; private set; }
+    public string? OutputFilePath => this.output.OutputFilePath;
 
     /// <summary>
     /// Configures the specified arguments builder.
     /// </summary>
     /// <param name="argumentsBuilder">The arguments builder.</param>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.ReadabilityRules", "SA1118:Parameter should not span multiple lines", Justification = "It's a multiline string.")]
     public void Configure(IArgumentsBuilder argumentsBuilder)
     {
         argumentsBuilder.AddRequired(
@@ -291,37 +296,7 @@ public class StageBuildVerb : IVerb
                 }
             },
             "The project file");
-        argumentsBuilder.AddRequired("s", "stage", () => this.Stage, e => this.Stage = e, "The stage used to match against the production, integration and development sources");
-        argumentsBuilder.RequireAnyOf(
-            "Stage selection",
-            builder => builder
-                .Add(
-                    "p",
-                    "production",
-                    () => this.Production,
-                    s => this.Production = s,
-                    @"The production stage used to determine the stable version.
-Format: Stage Regex =>[ #StagingName][ &PrereleaseVersionFormat] [ApiKey@]SourceUri[ {LatestVersionUri} ]
-[ | [SymbolApiKey@]SymbolSourceUri][|[|PropertyName=PropertyValue]*]",
-                    true)
-                .Add("i", "integration", () => this.Integration, s => this.Integration = s, @"The integration stage used to determine the prerelease version.", true)
-                .Add("d", "development", () => this.Development, s => this.Development = s, @"The development stage  used to determine the prerelease version.", true)
-                .Add(
-                    "n",
-                    "no-stage",
-                    () => this.NoStageProperties,
-                    s => this.NoStageProperties = s,
-                    @"The fallback stage and properties if no stage is matched.
-[#StagingName|][PropertyName=PropertyValue]*",
-                    true));
-        argumentsBuilder.AddOptional(
-            "bpi",
-            "build-promotion-input",
-            () => this.BuildPromotionInput,
-            e => this.BuildPromotionInput = e,
-            @"The input used to determine if build should be promoted to production stage.
-Use <filename to match against the content of a file.");
-        argumentsBuilder.AddOptional("bpr", "build-promotion-regex", () => this.BuildPromotionRegex, s => this.BuildPromotionRegex = s, "The regex to match against the build-promotion-input.", true);
+        this.stageSelection.Configure(argumentsBuilder);
         argumentsBuilder.AddOptional("wd", "directory", () => this.WorkingDirectory, s => this.WorkingDirectory = s, "The working directory or file used to determine the base version.", true);
         argumentsBuilder.AddOptional("c", "configuration", () => this.Configuration, s => this.Configuration = s, "The configuration used to evaluate the project file.", true);
         argumentsBuilder.AddOptional("pp", "prerelease-prefix", () => this.PrereleasePrefix, s => this.PrereleasePrefix = s, "The prerelease prefix.");
@@ -330,11 +305,9 @@ Use <filename to match against the content of a file.");
         argumentsBuilder.AddOptional("m", "metadata", () => this.Metadata, s => this.Metadata = s, "The version metadata.");
         argumentsBuilder.AddOptionalEnum("vm", "versioning-mode", () => this.VersioningMode, s => this.VersioningMode = s, @"The versioning mode: {1}, {2},
 {3}, {4}, {5}");
+        argumentsBuilder.AddOptional(null, "patch-step", () => this.PatchStep, s => this.PatchStep = s, "The patch step of automatic-latest-patch: 1, 10 or 100 (10 gives 1.3.0, 1.3.10, 1.3.20)", defaultValueText: "The SppPatchStep property of the project, else 1");
         argumentsBuilder.AddOptional("vf", "version-format", () => this.VersionFormat, s => this.VersionFormat = s, "The version format");
         argumentsBuilder.AddOptional("fv", "force-version", () => this.ForceVersion, s => this.ForceVersion = s, "Forces the version to the specified value");
-        argumentsBuilder.AddOptional("fe", "file-encoding", () => this.FileEncoding, s => this.FileEncoding = s, @$"The name of the encoding e.g. utf-8, utf-16/unicode.");
-        argumentsBuilder.AddOptionalList("o", "output-formats", this.outputFormats, @"A list of formats that will be logged to stdout.
-Use redirection format (>[filename]|output-format) to output to a file.");
-        argumentsBuilder.AddOptional("of", "output-file", () => this.OutputFilePath, s => this.OutputFilePath = s, "The file path to be used for output formats that specifies empty redirection >|");
+        this.output.Configure(argumentsBuilder);
     }
 }

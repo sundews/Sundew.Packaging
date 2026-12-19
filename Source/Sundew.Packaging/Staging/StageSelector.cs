@@ -33,6 +33,7 @@ public static class StageSelector
     private const string NoDefaultPushSourceHasBeenConfiguredText = "No default push source has been configured.";
     private const string PrefixGroupName = "Prefix";
     private const string PostfixGroupName = "Postfix";
+    private const string HotfixGroupName = "Hotfix";
     private const string Stage = "Stage";
     private static readonly Regex PropertiesRegex = new($@"(?:\#(?<Stage>[^\|\=]+)\s*\|\s*)?(?<PropertyName>[^\|\=]+)\=(?<PropertyValue>[^\|\=]+)(?:\|(?<PropertyName>[^\|\=]+)\=(?<PropertyValue>[^\|\=]+))*");
 
@@ -132,7 +133,10 @@ public static class StageSelector
                 return new SelectedStage(
                     matchingStage,
                     prefixGroup?.Success ?? false ? prefixGroup.Value : prereleasePrefix ?? string.Empty,
-                    postfixGroup?.Success ?? false ? postfixGroup.Value : prereleasePostfix ?? string.Empty);
+                    postfixGroup?.Success ?? false ? postfixGroup.Value : prereleasePostfix ?? string.Empty)
+                {
+                    IsHotfixBranch = (match?.Groups[HotfixGroupName].Success ?? false) || IsPromotedOnHotfixBranch(matchingStage, productionStage, stage),
+                };
             }
         }
 
@@ -172,6 +176,21 @@ public static class StageSelector
                 allowLocalSource && isSourcePublishEnabled),
             prereleasePrefix,
             prereleasePostfix);
+    }
+
+    /// <summary>
+    /// A promoted build is matched against the build promotion input (e.g. the commit message), not the ref,
+    /// so the ref's match of the production stage decides whether it is on a hotfix branch of that stage.
+    /// </summary>
+    private static bool IsPromotedOnHotfixBranch(Stage matchingStage, Stage? productionStage, string stageInput)
+    {
+        if (matchingStage.BuildPromotion != BuildPromotion.Promoted || productionStage?.StageRegex == null)
+        {
+            return false;
+        }
+
+        var productionMatch = productionStage.StageRegex.Match(stageInput);
+        return productionMatch.Success && productionMatch.Groups[HotfixGroupName].Success;
     }
 
     private static void TryAddFeedSource(List<string> feedSources, Stage? stage)

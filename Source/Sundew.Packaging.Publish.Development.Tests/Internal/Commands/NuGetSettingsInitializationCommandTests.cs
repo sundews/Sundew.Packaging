@@ -69,6 +69,34 @@ public class NuGetSettingsInitializationCommandTests
         result.LocalPackageSource.Source.Should().Be(ExpectedLocalSourceText);
     }
 
+    [Fact]
+    public void Load_When_LocalSourceNameDoesNotExist_Then_DefaultLocalSourceShouldBeReturnedWithoutWritingAnything()
+    {
+        this.defaultSettings.Setup(x => x.GetConfigFilePaths()).Returns(new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"NuGet\NuGet.Config") });
+        this.fileSystem.Setup(x => x.DirectoryExists(It.IsAny<string>())).Returns(false);
+
+        var result = this.testee.Load(ASolutionDirText, ALocalSourceNameText, ADefaultLocalSourceText);
+
+        result.LocalPackageSource.Source.Should().Be(ADefaultLocalSourceText);
+        result.DefaultSettings.Should().BeSameAs(this.defaultSettings);
+        this.fileSystem.Verify(x => x.CreateDirectory(It.IsAny<string>()), Times.Never);
+        this.settingsFactory.Verify(x => x.LoadSpecificSettings(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        this.settings.Verify(x => x.AddOrUpdate(It.IsAny<string>(), It.IsAny<AddItem>()), Times.Never);
+        this.settings.Verify(x => x.SaveToDisk(), Times.Never);
+        this.defaultSettings.Verify(x => x.SaveToDisk(), Times.Never);
+    }
+
+    [Fact]
+    public void Load_When_LocalSourceNameDoesExist_Then_ConfiguredLocalSourceShouldBeReturned()
+    {
+        this.ArrangeLocalSourceSetting();
+
+        var result = this.testee.Load(ASolutionDirText, ALocalSourceNameText, ADefaultLocalSourceText);
+
+        result.LocalPackageSource.Source.Should().Be(ExpectedLocalSourceText);
+        this.settings.Verify(x => x.SaveToDisk(), Times.Never);
+    }
+
     private void ArrangeLocalSourceSetting()
     {
         this.defaultSettings.Setup(x => x.GetSection(NuGetSettingsInitializationCommand.PackageSourcesText)).Returns(

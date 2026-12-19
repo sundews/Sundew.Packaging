@@ -26,7 +26,7 @@ using Sundew.Packaging.Versioning.IO;
 public class StageBuildFacade
 {
     private const string LocalStageName = "none";
-    private readonly ProjectPackageInfoProvider projectPackageInfoProvider;
+    private readonly IProjectPackageInfoProvider projectPackageInfoProvider;
     private readonly IPackageVersioner packageVersioner;
     private readonly INuGetSettingsInitializationCommand nuGetSettingsInitializationCommand;
     private readonly IDateTime dateTime;
@@ -47,6 +47,28 @@ public class StageBuildFacade
     /// <param name="stageBuildLogger">The stage build logger.</param>
     public StageBuildFacade(
         ProjectPackageInfoProvider projectPackageInfoProvider,
+        IPackageVersioner packageVersioner,
+        INuGetSettingsInitializationCommand nuGetSettingsInitializationCommand,
+        IDateTime dateTime,
+        IFileSystem fileSystem,
+        PackageVersionLogger packagePublicationLogger,
+        IStageBuildLogger stageBuildLogger)
+        : this((IProjectPackageInfoProvider)projectPackageInfoProvider, packageVersioner, nuGetSettingsInitializationCommand, dateTime, fileSystem, packagePublicationLogger, stageBuildLogger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="StageBuildFacade"/> class.
+    /// </summary>
+    /// <param name="projectPackageInfoProvider">The project package information provider.</param>
+    /// <param name="packageVersioner">The package versioner.</param>
+    /// <param name="nuGetSettingsInitializationCommand">The nu get settings initialization command.</param>
+    /// <param name="dateTime">The date time.</param>
+    /// <param name="fileSystem">The file system.</param>
+    /// <param name="packagePublicationLogger">The package publication logger.</param>
+    /// <param name="stageBuildLogger">The stage build logger.</param>
+    public StageBuildFacade(
+        IProjectPackageInfoProvider projectPackageInfoProvider,
         IPackageVersioner packageVersioner,
         INuGetSettingsInitializationCommand nuGetSettingsInitializationCommand,
         IDateTime dateTime,
@@ -74,6 +96,12 @@ public class StageBuildFacade
         try
         {
             var packageInfo = this.projectPackageInfoProvider.GetPackageInfo(stageBuildVerb.ProjectFile, stageBuildVerb.Configuration);
+            var patchStepText = stageBuildVerb.PatchStep.IsNullOrEmpty() ? packageInfo.PatchStep : stageBuildVerb.PatchStep;
+            if (!PatchStep.TryParse(patchStepText, out var patchStep))
+            {
+                throw new VersioningException($"The patch step must be {PatchStep.ValidStepsText}: {patchStepText}");
+            }
+
             var workingDirectory = Path.GetFullPath(WorkingDirectorySelector.GetWorkingDirectory(stageBuildVerb.WorkingDirectory, this.fileSystem));
             var nuGetSettings = this.nuGetSettingsInitializationCommand.Initialize(workingDirectory, PackageSources.DefaultLocalSourceName, PackageSources.DefaultLocalSource);
 
@@ -120,7 +148,9 @@ public class StageBuildFacade
                         this.dateTime.UtcNow,
                         stageBuildVerb.Metadata,
                         null,
-                        null ?? string.Empty);
+                        string.Empty,
+                        null,
+                        patchStep);
                 }
 
                 var publishInfo = new PublishInfo(
