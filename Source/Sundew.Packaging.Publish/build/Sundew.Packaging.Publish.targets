@@ -49,15 +49,30 @@
     <UpToDateCheckInput Include="@(_SppGitInput)" />
   </ItemGroup>
 
+  <!--
+    .NET Framework MSBuild (Visual Studio, MSBuild.exe) keeps its nodes alive between builds and binds a task assembly
+    without a strong name by its simple name, so after a package update a reused node would keep running the task of
+    the first version it loaded. There the tasks run in a task host, a process per build that loads the current package.
+    .NET MSBuild (dotnet build) loads each task assembly path on its own, so the tasks stay in the build node there.
+  -->
   <UsingTask
     TaskName="PreparePublishTask"
-    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"/>
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    TaskFactory="TaskHostFactory"
+    Condition="'$(MSBuildRuntimeType)' == 'Full'"/>
   <UsingTask
-    TaskName="AdjustProjectReferenceVersionsTask"
-    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"/>
+    TaskName="PreparePublishTask"
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    Condition="'$(MSBuildRuntimeType)' != 'Full'"/>
   <UsingTask
     TaskName="PublishTask"
-    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"/>
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    TaskFactory="TaskHostFactory"
+    Condition="'$(MSBuildRuntimeType)' == 'Full'"/>
+  <UsingTask
+    TaskName="PublishTask"
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    Condition="'$(MSBuildRuntimeType)' != 'Full'"/>
 
 	<Target Name="SppInitialize" 
           Condition="'$(SppDisable)' != 'true' AND !$(DefineConstants.Contains('DISABLE_SPP')) AND ((('$(DesignTimeBuild)' != 'true' AND '$(BuildingProject)' != 'false')) OR '$(BuildProjectReferences)' == 'false')" 

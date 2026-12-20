@@ -5,9 +5,16 @@
     <SppFileName>Sundew.Packaging.Publish.dll</SppFileName>
   </PropertyGroup>
 
+  <!-- In a task host on .NET Framework MSBuild, like the tasks in Sundew.Packaging.Publish.targets (see the comment there). -->
   <UsingTask
     TaskName="GetBuildDateTimeTask"
-    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"/>
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    TaskFactory="TaskHostFactory"
+    Condition="'$(MSBuildRuntimeType)' == 'Full'"/>
+  <UsingTask
+    TaskName="GetBuildDateTimeTask"
+    AssemblyFile="$(MSBuildThisFileDirectory)..\tools\$(SppFileName)"
+    Condition="'$(MSBuildRuntimeType)' != 'Full'"/>
 
   <Target Name="_SppGetBuildDateTime" Outputs="@(SppBuildInfoFile)">
     <GetBuildDateTimeTask SolutionDir="$(_SppSolutionDir)" BuildInfoFilePath="$(_SppBuildInfoFilePath)" PackageVersionsPath="$(_SppPackageVersionsPath)"/>
