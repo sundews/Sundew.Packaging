@@ -19,13 +19,14 @@
     <SppAddAllSourcesToLatestVersionSources Condition="'$(SppAddAllSourcesToLatestVersionSources)'==''">True</SppAddAllSourcesToLatestVersionSources>
     <SppPruneSimilarPackageVersions Condition="'$(SppPruneSimilarPackageVersions)'==''">True</SppPruneSimilarPackageVersions>
     <SppReleaseNoteTrailer Condition="'$(SppReleaseNoteTrailer)'==''">Release-Note</SppReleaseNoteTrailer>
+    <SppReleaseMarkerPrefix Condition="'$(SppReleaseMarkerPrefix)'==''">refs/versioneer/pending/</SppReleaseMarkerPrefix>
     <_SppEnableTargets>false</_SppEnableTargets>
     <_SppBuildInfoFilePath>.vs/Spp/BuildInfo.sppd</_SppBuildInfoFilePath>
     <_SppPackageVersionsPath>.vs/Spp/Versions/</_SppPackageVersionsPath>
     <GetPackageVersionDependsOn>SppInitialize;SppGetPackageVersionForProjectReference;$(GetPackageVersionDependsOn)</GetPackageVersionDependsOn>
   </PropertyGroup>
 
-  <!-- Release tag mode: the git files that change when a commit is made, HEAD moves or a tag is fetched, found without running git.
+  <!-- Release tag mode: the git files that change when a commit is made, HEAD moves or a tag or a pending marker is fetched, found without running git.
        They are inputs of the Visual Studio fast up-to-date check, so such a change builds the project and gives it a new version. -->
   <PropertyGroup Condition="'$(SppReleaseTagFormat)' != '' AND '$(SppDisable)' != 'true' AND !$(DefineConstants.Contains('DISABLE_SPP'))">
     <_SppGitWorkTreeRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SppGitWorkTreeRoot>
@@ -38,6 +39,9 @@
     <_SppGitCommonDir Condition="'$(_SppGitDir)' != '' AND '$(_SppGitCommonDir)' == ''">$(_SppGitDir)</_SppGitCommonDir>
     <_SppGitHead Condition="'$(_SppGitDir)' != '' AND Exists('$(_SppGitDir)HEAD')">$([System.IO.File]::ReadAllText('$(_SppGitDir)HEAD').Trim())</_SppGitHead>
     <_SppGitBranchRefFile Condition="$(_SppGitHead.StartsWith('ref:'))">$(_SppGitCommonDir)$(_SppGitHead.Substring(4).Trim())</_SppGitBranchRefFile>
+    <!-- The task refuses an invalid prefix, but this is evaluated before it runs: only a folder below refs/ is listed, never the whole .git folder. -->
+    <_SppGitMarkerPrefix>$(SppReleaseMarkerPrefix.Trim())</_SppGitMarkerPrefix>
+    <_SppGitMarkerPrefix Condition="!$(_SppGitMarkerPrefix.StartsWith('refs/')) OR !$(_SppGitMarkerPrefix.EndsWith('/')) OR $(_SppGitMarkerPrefix.Contains('..')) OR '$(_SppGitMarkerPrefix)' == 'refs/'"></_SppGitMarkerPrefix>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_SppGitDir)' != ''">
@@ -46,6 +50,7 @@
     <_SppGitInput Include="$(_SppGitCommonDir)packed-refs" Condition="Exists('$(_SppGitCommonDir)packed-refs')" />
     <_SppGitInput Include="$(_SppGitCommonDir)reftable/tables.list" Condition="Exists('$(_SppGitCommonDir)reftable/tables.list')" />
     <_SppGitInput Include="$(_SppGitCommonDir)refs/tags/**" Condition="Exists('$(_SppGitCommonDir)refs/tags')" />
+    <_SppGitInput Include="$(_SppGitCommonDir)$(_SppGitMarkerPrefix)**" Condition="'$(_SppGitMarkerPrefix)' != '' AND Exists('$(_SppGitCommonDir)$(_SppGitMarkerPrefix)')" />
     <UpToDateCheckInput Include="@(_SppGitInput)" />
   </ItemGroup>
 
@@ -144,6 +149,7 @@
                  VersionFormat="$(SppVersionFormat)"
                  ForceVersion="$(SppForceVersion)"
                  ReleaseTagFormat="$(SppReleaseTagFormat)"
+                 ReleaseMarkerPrefix="$(SppReleaseMarkerPrefix)"
                  ReleaseNoteTrailer="$(SppReleaseNoteTrailer)"
                  GenerateReleaseNotes="$(_SppGenerateReleaseNotes)"
                  ReleaseNotesFile="$(_SppReleaseNotesFile)"

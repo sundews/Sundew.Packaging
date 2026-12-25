@@ -15,13 +15,15 @@ using global::NuGet.Versioning;
 using Sundew.Base;
 
 /// <summary>
-/// Reads the release history of HEAD with one git process: the release tags and the release note trailers.
+/// Reads the release history of HEAD with one git process: the release tags, the pending markers and the release note trailers.
 /// </summary>
 /// <remarks>
-/// <c>git log --topo-order HEAD --tags=&lt;glob&gt;</c> lists the history of HEAD and of every release tag with the parents, the release tags and the trailer values of each commit,
+/// <c>git log --topo-order HEAD --tags=&lt;glob&gt; --glob=&lt;marker glob&gt;</c> lists the history of HEAD, of every release tag and of every pending marker with the parents, the tags, the markers and the trailer values of each commit,
 /// children before parents. One pass over that list gives, for each commit, the lowest stable release tag that contains it (the release that shipped it first)
 /// and whether HEAD contains it. This is what <c>git tag --contains &lt;sha&gt; --list &lt;glob&gt;</c> for each noted commit and <c>git tag --merged HEAD --list &lt;glob&gt;</c> would give.
 /// The same list also tells, for each release tag that HEAD does not contain, whether HEAD is an ancestor of it, as <c>git merge-base --is-ancestor HEAD &lt;tag&gt;</c> would.
+/// A pending marker (see <see cref="ReleaseTagFormat"/>) counts as a release tag for the base and the unmerged releases, but it does not release a commit: the notes follow the tags only.
+/// A marker whose version has a release tag, on any commit, is left over from a completed release: only the tag counts then.
 /// </remarks>
 public sealed class GitReleaseHistoryReader
 {
@@ -30,6 +32,7 @@ public sealed class GitReleaseHistoryReader
     /// </summary>
     public const string DefaultTrailer = "Release-Note";
 
+    private const string DecorationSeparator = ", ";
     private const char RecordSeparator = '\u001e';
     private const char FieldSeparator = '\u001f';
     private const string TagDecorationPrefix = "tag: ";
@@ -58,7 +61,7 @@ public sealed class GitReleaseHistoryReader
     }
 
     /// <summary>
-    /// Gets the arguments of the git log command.
+    /// Gets the arguments of the git log command. User settings that would change the output are overridden: log.showSignature adds lines, and log.decorate=full writes refs/tags/ before the name of a tag.
     /// </summary>
     /// <param name="releaseTagFormat">The release tag format.</param>
     /// <param name="trailer">The trailer name.</param>
@@ -69,14 +72,18 @@ public sealed class GitReleaseHistoryReader
         {
             "-c",
             "log.showSignature=false",
+            "-c",
+            "log.decorate=short",
             "log",
             "--topo-order",
             "--no-color",
             $"--format=%H%x1f%P%x1f%D%x1f%(trailers:key={trailer},valueonly,unfold,separator=%x1f)%x1e",
             $"--decorate-refs=refs/tags/{releaseTagFormat.Glob}",
+            $"--decorate-refs={releaseTagFormat.MarkerGlob}",
             "--decorate-refs=HEAD",
             "HEAD",
             $"--tags={releaseTagFormat.Glob}",
+            $"--glob={releaseTagFormat.MarkerGlob}",
             "--",
         };
     }
@@ -132,6 +139,14 @@ public sealed class GitReleaseHistoryReader
             return commits.Count == 0 ? R.Error("git log listed no commits.") : R.Error("HEAD was not found in the git log output.");
         }
 
+        var tagVersions = new HashSet<NuGetVersion>(commits.SelectMany(x => x.TagVersions), VersionComparer.Version);
+        var reservedVersions = new HashSet<NuGetVersion>(VersionComparer.Version);
+        foreach (var commit in commits)
+        {
+            commit.ReservedVersions.RemoveAll(tagVersions.Contains);
+            reservedVersions.UnionWith(commit.ReservedVersions);
+        }
+
         head.IsInHead = true;
         foreach (var commit in commits)
         {
@@ -169,9 +184,12 @@ public sealed class GitReleaseHistoryReader
                 continue;
             }
 
-            if (commit.HighestTagVersion != null && (baseVersion == null || commit.HighestTagVersion > baseVersion))
+            foreach (var version in commit.TagVersions.Concat(commit.ReservedVersions))
             {
-                baseVersion = commit.HighestTagVersion;
+                if (baseVersion == null || version > baseVersion)
+                {
+                    baseVersion = version;
+                }
             }
 
             if (commit.Notes.Count == 0)
@@ -204,7 +222,13 @@ public sealed class GitReleaseHistoryReader
             .ThenByDescending(x => x.Key.Minor)
             .Select(x => new ReleaseNotesLine(x.Key.Major, x.Key.Minor, x.Value))
             .ToList();
-        return R.Success(new GitReleaseHistory(baseVersion, pendingNotes, releasedLines, GetUnmergedReleases(commits, indices, baseVersion)));
+        return R.Success(new GitReleaseHistory(
+            baseVersion,
+            pendingNotes,
+            releasedLines,
+            GetUnmergedReleases(commits, indices, baseVersion),
+            tagVersions.Concat(reservedVersions).ToList(),
+            reservedVersions.ToList()));
     }
 
     /// <summary>
@@ -243,8 +267,8 @@ public sealed class GitReleaseHistoryReader
     }
 
     /// <summary>
-    /// Gets the stable release tags on the line of the base above the base, with whether HEAD is an ancestor of each tagged commit.
-    /// The log lists every ancestor of a tag (children before parents), so HEAD is an ancestor of a commit when the commit is HEAD or one of its parents has HEAD as an ancestor,
+    /// Gets the stable release tags and pending markers on the line of the base above the base, with whether HEAD is an ancestor of each of their commits.
+    /// The log lists every ancestor of a tag or a marker (children before parents), so HEAD is an ancestor of a commit when the commit is HEAD or one of its parents has HEAD as an ancestor,
     /// which one pass from the parents to the children gives without another git process.
     /// </summary>
     private static IReadOnlyList<UnmergedRelease> GetUnmergedReleases(List<Commit> commits, Dictionary<string, int> indices, NuGetVersion? baseVersion)
@@ -263,7 +287,7 @@ public sealed class GitReleaseHistoryReader
                 continue;
             }
 
-            foreach (var version in commit.TagVersions)
+            foreach (var version in commit.TagVersions.Concat(commit.ReservedVersions))
             {
                 if (version.Major == baseVersion.Major && version.Minor == baseVersion.Minor && version > baseVersion)
                 {
@@ -298,7 +322,7 @@ public sealed class GitReleaseHistoryReader
 
     private static void ParseDecorations(string decorations, ReleaseTagFormat releaseTagFormat, Commit commit)
     {
-        foreach (var decoration in decorations.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var decoration in decorations.Split(new[] { DecorationSeparator }, StringSplitOptions.RemoveEmptyEntries))
         {
             var trimmedDecoration = decoration.Trim();
             if (trimmedDecoration == HeadDecoration || trimmedDecoration.StartsWith(HeadArrowDecorationPrefix, StringComparison.Ordinal))
@@ -307,9 +331,20 @@ public sealed class GitReleaseHistoryReader
                 continue;
             }
 
-            if (!trimmedDecoration.StartsWith(TagDecorationPrefix, StringComparison.Ordinal)
-                || !releaseTagFormat.TryParseVersion(trimmedDecoration.Substring(TagDecorationPrefix.Length).Trim(), out var version)
-                || version.IsPrerelease)
+            // git writes a marker on a tag object as "tag: refs/versioneer/pending/v.1.3.20" and one on a commit without "tag: ", so the marker prefix is tested first.
+            var isTag = trimmedDecoration.StartsWith(TagDecorationPrefix, StringComparison.Ordinal);
+            var refName = isTag ? trimmedDecoration.Substring(TagDecorationPrefix.Length).Trim() : trimmedDecoration;
+            if (releaseTagFormat.TryParseMarkerVersion(refName, out var reservedVersion))
+            {
+                if (!reservedVersion.IsPrerelease)
+                {
+                    commit.ReservedVersions.Add(reservedVersion);
+                }
+
+                continue;
+            }
+
+            if (!isTag || !releaseTagFormat.TryParseVersion(refName, out var version) || version.IsPrerelease)
             {
                 continue;
             }
@@ -318,11 +353,6 @@ public sealed class GitReleaseHistoryReader
             if (commit.LowestTagVersion == null || version < commit.LowestTagVersion)
             {
                 commit.LowestTagVersion = version;
-            }
-
-            if (commit.HighestTagVersion == null || version > commit.HighestTagVersion)
-            {
-                commit.HighestTagVersion = version;
             }
         }
     }
@@ -343,13 +373,13 @@ public sealed class GitReleaseHistoryReader
 
         public List<NuGetVersion> TagVersions { get; } = new();
 
+        public List<NuGetVersion> ReservedVersions { get; } = new();
+
         public bool IsHead { get; set; }
 
         public bool IsInHead { get; set; }
 
         public NuGetVersion? LowestTagVersion { get; set; }
-
-        public NuGetVersion? HighestTagVersion { get; set; }
 
         public NuGetVersion? LowestReleaseFromChildren { get; set; }
 

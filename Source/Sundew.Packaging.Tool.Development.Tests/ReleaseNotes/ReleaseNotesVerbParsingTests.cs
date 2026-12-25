@@ -23,7 +23,7 @@ public class ReleaseNotesVerbParsingTests
         var commandLineParser = new CommandLineParser<int, int>();
         var releaseNotesVerb = commandLineParser.AddVerb(new ReleaseNotesVerb(), verb => R.Success(0));
 
-        var result = commandLineParser.Parse(@"release-notes -pf Source\a.csproj -wd C:\repo --tag-format ""release/{Version}"" --version 18.1.0 --output release-notes.md --trailer Changelog");
+        var result = commandLineParser.Parse(@"release-notes -pf Source\a.csproj -wd C:\repo --tag-format ""release/{Version}"" --version 18.1.0 --output release-notes.md --trailer Changelog --marker-prefix refs/pending/");
 
         result.IsSuccess.Should().BeTrue();
         releaseNotesVerb.ProjectFile.Should().Be(@"Source\a.csproj");
@@ -32,6 +32,7 @@ public class ReleaseNotesVerbParsingTests
         releaseNotesVerb.Version.Should().Be("18.1.0");
         releaseNotesVerb.OutputFilePath.Should().Be("release-notes.md");
         releaseNotesVerb.Trailer.Should().Be("Changelog");
+        releaseNotesVerb.MarkerPrefix.Should().Be("refs/pending/");
     }
 
     [Test]
@@ -50,18 +51,20 @@ public class ReleaseNotesVerbParsingTests
         releaseNotesVerb.Version.Should().BeNull();
         releaseNotesVerb.OutputFilePath.Should().BeNull();
         releaseNotesVerb.Trailer.Should().BeNull();
+        releaseNotesVerb.MarkerPrefix.Should().BeNull();
     }
 
     [Test]
-    public void Parse_When_VersionVerbHasATagFormat_Then_ItShouldBeSet()
+    public void Parse_When_VersionVerbHasATagFormatAndAMarkerPrefix_Then_TheyShouldBeSet()
     {
         var commandLineParser = new CommandLineParser<int, int>();
         var versionVerb = commandLineParser.AddVerb(new VersionVerb(), verb => R.Success(0));
 
-        var result = commandLineParser.Parse(@"version -pf a.csproj -sf stage.json --tag-format ""v{Version}""");
+        var result = commandLineParser.Parse(@"version -pf a.csproj -sf stage.json --tag-format ""v{Version}"" --marker-prefix refs/pending/");
 
         result.IsSuccess.Should().BeTrue();
         versionVerb.TagFormat.Should().Be("v{Version}");
+        versionVerb.MarkerPrefix.Should().Be("refs/pending/");
         versionVerb.Base.Should().BeNull();
     }
 }

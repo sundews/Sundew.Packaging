@@ -1,0 +1,311 @@
+{
+  "formatVersion": 3,
+  "description": "Hand-written cases for the release numbering of ReleaseNumbering: the versioning schemes, the bumps, patch steps and hotfixes (Documentation/implementation-plan.md, ADR 0010, ADR 0022, ADR 0023, ADR 0024). SPP has no schemes and no out-of-order rule, so these can't be generated from it. Each case starts from a state and applies its requests in order: 'scheme' is the package's scheme, 'known' are the versions taken (release tags and pending markers, on any history), and 'patchStep' is the patch step (default 1). The version of a stable request is taken for the requests after it. Every request has a 'releaseBase': the highest version taken on the build's history, or null when none is. The bump applies to it, and 'patch' means the next patch in three-part. 'base' is the configured base version, used before the first release. A stable version is OutOfOrder when a version taken in the target's major.minor is above the release base, or when there are versions but no release base. The clock is buildDateTime unless a request sets 'at'; prerelease labels use it and the stage 'dev'. With a patch step above 1, the next ordinary patch in three-part is the boundary after the latest, (patch / step + 1) * step, and the out-of-order rule ignores the base's room (the patches between the base and the boundary after it), which holds the base's hotfixes; other schemes count in ones. A request with 'hotfix' is a hotfix of its release base: the version is the base's patch + 1, refused when the room holds a stable version (HotfixRoomTaken), is full (HotfixRoomFull), the step is 1 or the scheme isn't three-part (HotfixNotAllowed). A minor or major bump refuses a stable hotfix (HotfixNotAllowed), and makes a prerelease an ordinary preview of the new line, as a 'base' in a newer line does. A calendar scheme's line follows the clock: it ignores the bump and the base.",
+  "buildDateTime": "2026-11-26T10:20:30Z",
+  "cases": [
+    {
+      "id": "calendar/first-in-period",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": [] },
+      "requests": [
+        { "releaseBase": null, "bump": "none", "isStable": true, "expected": { "version": "2026.11.0" } }
+      ]
+    },
+    {
+      "id": "calendar/counts-in-period",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.0", "2026.11.1"] },
+      "requests": [
+        { "releaseBase": "2026.11.1", "bump": "none", "isStable": true, "expected": { "version": "2026.11.2" } }
+      ]
+    },
+    {
+      "id": "calendar/new-period-restarts-counter",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.4"] },
+      "requests": [
+        { "releaseBase": "2026.11.4", "bump": "none", "isStable": true, "at": "2026-12-01T00:00:05Z", "expected": { "version": "2026.12.0" } }
+      ]
+    },
+    {
+      "id": "calendar/prerelease-previews-next",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.3"] },
+      "requests": [
+        { "releaseBase": "2026.11.3", "bump": "none", "isStable": false, "expected": { "version": "2026.11.4-u20261126-102030-dev" } }
+      ]
+    },
+    {
+      "id": "calendar/short-year-month-day",
+      "state": { "scheme": "calendar:YY.MMDD.N", "known": [] },
+      "requests": [
+        { "releaseBase": null, "bump": "none", "isStable": true, "expected": { "version": "26.1126.0" } }
+      ]
+    },
+    {
+      "id": "calendar/four-parts",
+      "state": { "scheme": "calendar:YYYY.MM.DD.N", "known": ["2026.11.26.0"] },
+      "requests": [
+        { "releaseBase": "2026.11.26.0", "bump": "none", "isStable": true, "expected": { "version": "2026.11.26.1" } }
+      ]
+    },
+    {
+      "id": "calendar/bump-ignored",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.0"] },
+      "requests": [
+        { "releaseBase": "2026.11.0", "bump": "major", "isStable": true, "expected": { "version": "2026.11.1" } }
+      ]
+    },
+    {
+      "id": "calendar/base-ignored",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.0"] },
+      "requests": [
+        { "releaseBase": "2026.11.0", "base": "2026.10", "bump": "none", "isStable": true, "expected": { "version": "2026.11.1" } }
+      ]
+    },
+    {
+      "id": "release-base/none-is-the-next-patch-in-the-base-line",
+      "state": { "scheme": "three-part", "known": ["1.2.4", "2.0.3"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "none", "isStable": true, "expected": { "version": "1.2.5" } }
+      ]
+    },
+    {
+      "id": "release-base/bump-applies-to-the-base-not-the-current-line",
+      "state": { "scheme": "three-part", "known": ["1.2.4", "2.0.3"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "minor", "isStable": true, "expected": { "version": "1.3.0" } }
+      ]
+    },
+    {
+      "id": "release-base/no-repeated-bump-rule",
+      "state": { "scheme": "three-part", "known": ["1.2.4"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "major", "isStable": true, "expected": { "version": "2.0.0" } },
+        { "releaseBase": "2.0.0", "bump": "major", "isStable": true, "expected": { "version": "3.0.0" } }
+      ]
+    },
+    {
+      "id": "release-base/patch-in-three-part-is-the-next-patch",
+      "state": { "scheme": "three-part", "known": ["1.2.4"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "patch", "isStable": true, "expected": { "version": "1.2.5" } }
+      ]
+    },
+    {
+      "id": "release-base/major-in-three-part",
+      "state": { "scheme": "three-part", "known": ["1.2.4"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "major", "isStable": true, "expected": { "version": "2.0.0" } }
+      ]
+    },
+    {
+      "id": "release-base/none-in-four-part-is-the-next-revision",
+      "state": { "scheme": "four-part", "known": ["1.2.3.4"] },
+      "requests": [
+        { "releaseBase": "1.2.3.4", "bump": "none", "isStable": true, "expected": { "version": "1.2.3.5" } }
+      ]
+    },
+    {
+      "id": "release-base/patch-in-four-part-moves-the-patch-line",
+      "state": { "scheme": "four-part", "known": ["1.2.3.4"] },
+      "requests": [
+        { "releaseBase": "1.2.3.4", "bump": "patch", "isStable": true, "expected": { "version": "1.2.4" } }
+      ]
+    },
+    {
+      "id": "release-base/minor-and-major-in-four-part",
+      "state": { "scheme": "four-part", "known": ["1.2.3.4"] },
+      "requests": [
+        { "releaseBase": "1.2.3.4", "bump": "minor", "isStable": true, "expected": { "version": "1.3.0" } },
+        { "releaseBase": "1.3.0", "bump": "major", "isStable": true, "expected": { "version": "2.0.0" } }
+      ]
+    },
+    {
+      "id": "release-base/unknown-base-counts-above-it",
+      "state": { "scheme": "three-part", "known": [] },
+      "requests": [
+        { "releaseBase": "1.4.7", "bump": "none", "isStable": true, "expected": { "version": "1.4.8" } }
+      ]
+    },
+    {
+      "id": "release-base/line-continued-by-another-history-is-out-of-order",
+      "state": { "scheme": "three-part", "known": ["1.2.4", "1.3.0", "1.3.1"] },
+      "requests": [
+        { "releaseBase": "1.2.4", "bump": "minor", "isStable": true, "expected": { "error": "OutOfOrder" } }
+      ]
+    },
+    {
+      "id": "release-base/older-commit-after-a-newer-release-is-out-of-order",
+      "state": { "scheme": "three-part", "known": ["1.2.0", "1.2.1"] },
+      "requests": [
+        { "releaseBase": "1.2.0", "bump": "none", "isStable": true, "expected": { "error": "OutOfOrder" } }
+      ]
+    },
+    {
+      "id": "release-base/maintenance-line-below-the-current-line",
+      "state": { "scheme": "three-part", "known": ["18.0.4", "19.0.0", "19.1.0"] },
+      "requests": [
+        { "releaseBase": "18.0.4", "bump": "none", "isStable": true, "expected": { "version": "18.0.5" } }
+      ]
+    },
+    {
+      "id": "release-base/none-before-the-first-release-plans-as-without-a-lease",
+      "state": { "scheme": "three-part", "known": [] },
+      "requests": [
+        { "releaseBase": null, "base": "1.0", "bump": "patch", "isStable": true, "expected": { "version": "1.0.0" } }
+      ]
+    },
+    {
+      "id": "release-base/none-with-releases-is-out-of-order",
+      "state": { "scheme": "three-part", "known": ["1.2.4"] },
+      "requests": [
+        { "releaseBase": null, "bump": "none", "isStable": true, "expected": { "error": "OutOfOrder" } }
+      ]
+    },
+    {
+      "id": "release-base/calendar-follows-the-date",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.0"] },
+      "requests": [
+        { "releaseBase": "2026.11.0", "bump": "none", "isStable": true, "expected": { "version": "2026.11.1" } }
+      ]
+    },
+    {
+      "id": "patch-step/ordinary-patches-count-in-steps",
+      "state": { "scheme": "three-part", "known": ["1.3.0"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.0", "bump": "none", "isStable": true, "expected": { "version": "1.3.10" } },
+        { "releaseBase": "1.3.10", "bump": "none", "isStable": false, "expected": { "version": "1.3.20-u20261126-102030-dev" } },
+        { "releaseBase": "1.3.10", "bump": "none", "isStable": true, "expected": { "version": "1.3.20" } }
+      ]
+    },
+    {
+      "id": "patch-step/switching-continues-at-the-next-boundary",
+      "state": { "scheme": "three-part", "known": ["1.3.7"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.7", "bump": "none", "isStable": true, "expected": { "version": "1.3.10" } }
+      ]
+    },
+    {
+      "id": "patch-step/new-lines-start-at-zero",
+      "state": { "scheme": "three-part", "known": ["1.3.10"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "bump": "minor", "isStable": true, "expected": { "version": "1.4.0" } },
+        { "releaseBase": "1.4.0", "bump": "none", "isStable": true, "expected": { "version": "1.4.10" } }
+      ]
+    },
+    {
+      "id": "patch-step/applies-below-1.0",
+      "state": { "scheme": "three-part", "known": ["0.4.0"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "0.4.0", "bump": "none", "isStable": true, "expected": { "version": "0.4.10" } }
+      ]
+    },
+    {
+      "id": "patch-step/step-100",
+      "state": { "scheme": "three-part", "known": ["2.0.0"], "patchStep": 100 },
+      "requests": [
+        { "releaseBase": "2.0.0", "bump": "none", "isStable": true, "expected": { "version": "2.0.100" } },
+        { "releaseBase": "2.0.0", "hotfix": true, "bump": "none", "isStable": true, "expected": { "version": "2.0.1" } },
+        { "releaseBase": "2.0.100", "bump": "none", "isStable": true, "expected": { "version": "2.0.200" } }
+      ]
+    },
+    {
+      "id": "patch-step/ordinary-after-a-hotfix-merged-back",
+      "state": { "scheme": "three-part", "known": ["1.3.0", "1.3.10", "1.3.11"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.11", "bump": "none", "isStable": true, "expected": { "version": "1.3.20" } }
+      ]
+    },
+    {
+      "id": "patch-step/ordinary-beside-an-unmerged-hotfix-of-its-base",
+      "state": { "scheme": "three-part", "known": ["1.3.0", "1.3.10", "1.3.11"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "bump": "none", "isStable": true, "expected": { "version": "1.3.20" } }
+      ]
+    },
+    {
+      "id": "patch-step/hotfix-below-a-newer-release",
+      "state": { "scheme": "three-part", "known": ["1.3.0", "1.3.10", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": true, "expected": { "version": "1.3.11" } },
+        { "releaseBase": "1.3.11", "hotfix": true, "bump": "patch", "isStable": true, "expected": { "version": "1.3.12" } },
+        { "releaseBase": "1.3.20", "bump": "none", "isStable": true, "expected": { "version": "1.3.30" } }
+      ]
+    },
+    {
+      "id": "patch-step/hotfix-in-an-older-line",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.20", "1.4.0"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": true, "expected": { "version": "1.3.11" } }
+      ]
+    },
+    {
+      "id": "patch-step/second-hotfix-branch-is-refused",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.11", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": true, "expected": { "error": "HotfixRoomTaken" } }
+      ]
+    },
+    {
+      "id": "patch-step/full-room-is-refused",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.19", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.19", "hotfix": true, "bump": "none", "isStable": true, "expected": { "error": "HotfixRoomFull" } },
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": true, "expected": { "error": "HotfixRoomTaken" } }
+      ]
+    },
+    {
+      "id": "patch-step/hotfix-with-step-1-is-refused",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.11"] },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": true, "expected": { "error": "HotfixNotAllowed" } }
+      ]
+    },
+    {
+      "id": "patch-step/hotfix-with-a-new-line-is-refused",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "minor", "isStable": true, "expected": { "error": "HotfixNotAllowed" } },
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "major", "isStable": true, "expected": { "error": "HotfixNotAllowed" } },
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "patch", "isStable": true, "expected": { "version": "1.3.11" } }
+      ]
+    },
+    {
+      "id": "patch-step/prerelease-previews-a-hotfix",
+      "state": { "scheme": "three-part", "known": ["1.3.0", "1.3.10", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": false, "expected": { "version": "1.3.11-u20261126-102030-dev" } },
+        { "releaseBase": "1.3.20", "bump": "none", "isStable": false, "expected": { "version": "1.3.30-u20261126-102030-dev" } },
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "minor", "isStable": false, "expected": { "version": "1.4.0-u20261126-102030-dev" } }
+      ]
+    },
+    {
+      "id": "patch-step/prerelease-hotfix-room-rules",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.11", "1.3.19", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": false, "expected": { "error": "HotfixRoomTaken" } },
+        { "releaseBase": "1.3.19", "hotfix": true, "bump": "none", "isStable": false, "expected": { "error": "HotfixRoomFull" } },
+        { "releaseBase": "1.3.20", "hotfix": true, "bump": "none", "isStable": false, "expected": { "version": "1.3.21-u20261126-102030-dev" } }
+      ]
+    },
+    {
+      "id": "patch-step/prerelease-hotfix-with-step-1-is-refused",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.11"] },
+      "requests": [
+        { "releaseBase": "1.3.10", "hotfix": true, "bump": "none", "isStable": false, "expected": { "error": "HotfixNotAllowed" } }
+      ]
+    },
+    {
+      "id": "patch-step/stale-run-is-still-out-of-order",
+      "state": { "scheme": "three-part", "known": ["1.3.10", "1.3.20"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "1.3.10", "bump": "none", "isStable": true, "expected": { "error": "OutOfOrder" } }
+      ]
+    },
+    {
+      "id": "patch-step/calendar-counts-in-ones",
+      "state": { "scheme": "calendar:YYYY.MM.N", "known": ["2026.11.0"], "patchStep": 10 },
+      "requests": [
+        { "releaseBase": "2026.11.0", "bump": "none", "isStable": true, "expected": { "version": "2026.11.1" } },
+        { "releaseBase": "2026.11.1", "hotfix": true, "bump": "none", "isStable": true, "expected": { "error": "HotfixNotAllowed" } }
+      ]
+    }
+  ]
+}

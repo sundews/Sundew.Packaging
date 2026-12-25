@@ -29,11 +29,15 @@ public class PackageVersionerTests
     private readonly IDateTime dateTime = New.Mock<IDateTime>();
     private readonly PackageVersioner testee;
     private readonly ILatestPackageVersionCommand latestPackageVersionCommand;
+    private readonly IPackageExistsCommand packageExistsCommand;
+    private readonly ILogger logger;
 
     public PackageVersionerTests()
     {
         this.latestPackageVersionCommand = New.Mock<ILatestPackageVersionCommand>();
-        this.testee = new PackageVersioner(New.Mock<IPackageExistsCommand>(), this.latestPackageVersionCommand, New.Mock<ILogger>());
+        this.packageExistsCommand = New.Mock<IPackageExistsCommand>();
+        this.logger = New.Mock<ILogger>();
+        this.testee = new PackageVersioner(this.packageExistsCommand, this.latestPackageVersionCommand, this.logger);
         this.dateTime.SetupGet(x => x.UtcNow).Returns(new DateTime(2016, 01, 08, 17, 36, 13));
     }
 
@@ -326,6 +330,77 @@ public class PackageVersionerTests
         action.Should().Throw<VersioningException>().Which.Message.Should().Contain("1.3.12 already is in its room");
     }
 
+    [Fact]
+    public void GetVersion_When_HotfixAndAReservedVersionIsInTheRoom_Then_TheExceptionShouldSayThatItIsReserved()
+    {
+        this.ArrangeVersions("1.3.12", "1.3.10");
+
+        var action = () => this.GetVersion("1.3", "ci", true, "1.3.10", 10, true, takenVersions: new[] { "1.3.20", "1.3.11" }, reservedVersions: new[] { "1.3.11" });
+
+        action.Should().Throw<VersioningException>().Which.Message.Should().StartWith("A hotfix of 1.3.10 is refused: 1.3.11 (reserved by a pending marker), 1.3.12 already are in its room");
+    }
+
+    [Theory]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.0", null, 10, true, "1.3.20", "1.3.30")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.0", "1.3.10", 10, true, "1.3.20", "1.3.30")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.0", "1.3.10", 10, false, "1.3.20", "1.3.30-u20160108-173613-ci")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.0", "1.3.10", 10, true, "1.3.11", "1.3.20")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.0", "1.3.10", 10, true, "1.4.0", "1.3.20")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.4.0", null, 1, true, "1.4.0", "1.4.1")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.4.0", null, 10, true, "1.4.0", "1.4.10")]
+    [InlineData(VersioningMode.AutomaticLatestRevision, "1.3.0", null, 1, true, "1.3.0.1", "1.3.0.2")]
+    [InlineData(VersioningMode.AutomaticLatestRevision, "1.3.0", null, 1, true, "1.3.1", "1.3.0")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, "1.3.0", null, 1, false, "1.3.0", "1.3.1-u20160108-173613-ci")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, "1.3.0", null, 1, false, "1.3.1", "1.3.0-u20160108-173613-ci")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, "1.3.0", null, 1, true, "1.3.0", "1.3.0")]
+    [InlineData(VersioningMode.AlwaysIncrementPatch, "1.3.0", null, 1, true, "1.3.1", "1.3.1")]
+    [InlineData(VersioningMode.NoChange, "1.3.0", null, 1, true, "1.3.0", "1.3.0")]
+    public void GetVersion_When_AVersionIsTaken_Then_TheModesThatLookForReleasesShouldCountIt(VersioningMode versioningMode, string versionNumber, string? releasedVersion, int patchStep, bool isStable, string takenVersion, string expectedResult)
+    {
+        this.ArrangeLatestVersion(null);
+
+        var result = this.GetVersion(versionNumber, "ci", isStable, releasedVersion, patchStep, versioningMode: versioningMode, takenVersions: new[] { "1.2.0", takenVersion });
+
+        result.ToNormalizedString().Should().Be(expectedResult);
+    }
+
+    [Theory]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.20", "1.3.10", "1.3.10", false, "SPP: Versioning above 1.3.20, which is taken by a release tag")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.20", "1.3.10", "1.3.10", true, "SPP: Versioning above 1.3.20, which is reserved by a pending marker")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.20", null, null, false, "SPP: Versioning above 1.3.20, which is taken by a release tag")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.20", null, null, true, "SPP: Versioning above 1.3.20, which is reserved by a pending marker")]
+    [InlineData(VersioningMode.AutomaticLatestRevision, "1.3.0.1", null, null, false, "SPP: Versioning above 1.3.0.1, which is taken by a release tag")]
+    [InlineData(VersioningMode.AutomaticLatestRevision, "1.3.0.1", null, null, true, "SPP: Versioning above 1.3.0.1, which is reserved by a pending marker")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, "1.3.0", null, null, false, "SPP: Versioning above 1.3.0, which is taken by a release tag")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, "1.3.0", null, null, true, "SPP: Versioning above 1.3.0, which is reserved by a pending marker")]
+    public void GetVersion_When_ATakenVersionDecidesTheNumber_Then_ItShouldBeLogged(VersioningMode versioningMode, string takenVersion, string? releasedVersion, string? feedVersion, bool isReserved, string expectedMessage)
+    {
+        this.ArrangeLatestVersion(feedVersion);
+
+        this.GetVersion("1.3.0", "ci", false, releasedVersion, 10, versioningMode: versioningMode, takenVersions: new[] { "1.2.0", "1.3.0", takenVersion }, reservedVersions: isReserved ? new[] { takenVersion } : null);
+
+        this.logger.Verify(x => x.LogInfo(It.IsAny<string>()), Times.Once);
+        this.logger.Verify(x => x.LogInfo(expectedMessage), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.20", null, "1.3.20")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.10", "1.3.20", "1.3.20")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.10", "1.3.30", "1.3.20")]
+    [InlineData(VersioningMode.AutomaticLatestPatch, "1.3.10", null, "1.4.0")]
+    [InlineData(VersioningMode.AutomaticLatestRevision, null, "1.3.0.2", "1.3.0.1")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, null, "1.3.0", "1.3.0")]
+    [InlineData(VersioningMode.IncrementPatchIfStableExistForPrerelease, null, null, "1.3.1")]
+    public void GetVersion_When_NoTakenVersionDecidesTheNumber_Then_NoneShouldBeLogged(VersioningMode versioningMode, string? releasedVersion, string? feedVersion, string takenVersion)
+    {
+        this.ArrangeLatestVersion(feedVersion);
+        this.packageExistsCommand.Setup(x => x.ExistsAsync(AnyPackageId, It.IsAny<NuGetVersion>(), It.IsAny<IReadOnlyList<PackageSource>>())).ReturnsAsync(feedVersion != null);
+
+        this.GetVersion("1.3.0", "ci", false, releasedVersion, 10, versioningMode: versioningMode, takenVersions: new[] { takenVersion }, reservedVersions: new[] { takenVersion });
+
+        this.logger.Verify(x => x.LogInfo(It.IsAny<string>()), Times.Never);
+    }
+
     [Theory]
     [InlineData("1.3.19", 10)]
     [InlineData("1.3.99", 100)]
@@ -369,14 +444,23 @@ public class PackageVersionerTests
         return new SelectedStage(Stage.Parse(AnyPushSource, stage, stage, isStable, null, null, null, null, true, BuildPromotion.None)!);
     }
 
-    private NuGetVersion GetVersion(string versionNumber, string stage, bool isStable, string? releasedVersion, int patchStep, bool isHotfix = false)
+    private NuGetVersion GetVersion(
+        string versionNumber,
+        string stage,
+        bool isStable,
+        string? releasedVersion,
+        int patchStep,
+        bool isHotfix = false,
+        VersioningMode versioningMode = VersioningMode.AutomaticLatestPatch,
+        string[]? takenVersions = null,
+        string[]? reservedVersions = null)
     {
         return this.testee.GetVersion(
             AnyPackageId,
             NuGetVersion.Parse(versionNumber),
             null,
             null,
-            VersioningMode.AutomaticLatestPatch,
+            versioningMode,
             CreateStage(stage, isStable),
             new[] { new PackageSource(AnyPushSource) },
             BuildDateTime,
@@ -385,7 +469,9 @@ public class PackageVersionerTests
             string.Empty,
             releasedVersion == null ? null : NuGetVersion.Parse(releasedVersion),
             patchStep,
-            isHotfix);
+            isHotfix,
+            takenVersions?.Select(NuGetVersion.Parse).ToList(),
+            reservedVersions?.Select(NuGetVersion.Parse).ToList());
     }
 
     private void ArrangeLatestVersion(string? latestVersion)

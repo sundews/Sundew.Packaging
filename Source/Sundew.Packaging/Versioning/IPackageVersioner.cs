@@ -35,7 +35,9 @@ public interface IPackageVersioner
     /// <param name="releasedVersion">A version known to be released (e.g. from a release tag), which counts for the automatic modes as if the feeds contained it, or <c>null</c>.</param>
     /// <param name="patchStep">The step in which <see cref="VersioningMode.AutomaticLatestPatch"/> counts ordinary patches: 1, 10 or 100 (see <see cref="PatchStep"/>). The other modes ignore it.</param>
     /// <param name="isHotfix">A value indicating whether the version is a hotfix of <paramref name="releasedVersion"/>: its next patch, refused when a stable version already is in its room.</param>
-    /// <param name="otherReleasedVersions">Other stable versions known to be released (e.g. release tags that are not merged into HEAD), which a hotfix must not find in its room, or <c>null</c>.</param>
+    /// <param name="takenVersions">The stable versions known to be taken (e.g. all release tags and pending markers, merged into HEAD or not), or <c>null</c>.
+    /// They count for the automatic modes and for <see cref="VersioningMode.IncrementPatchIfStableExistForPrerelease"/> as if the feeds contained them, and a hotfix must not find one in its room.</param>
+    /// <param name="reservedVersions">Those of the taken versions that are only reserved by a pending marker, which the messages then say, or <c>null</c>.</param>
     /// <returns>The semantic version.</returns>
     /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format.</exception>
     NuGetVersion GetVersion(
@@ -53,5 +55,6 @@ public interface IPackageVersioner
         NuGetVersion? releasedVersion = null,
         int patchStep = PatchStep.Default,
         bool isHotfix = false,
-        IReadOnlyList<NuGetVersion>? otherReleasedVersions = null);
+        IReadOnlyList<NuGetVersion>? takenVersions = null,
+        IReadOnlyList<NuGetVersion>? reservedVersions = null);
 }

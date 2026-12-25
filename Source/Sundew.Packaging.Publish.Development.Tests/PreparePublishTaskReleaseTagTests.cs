@@ -483,6 +483,70 @@ public class PreparePublishTaskReleaseTagTests
         this.logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains(expectedMessage) && message.Contains(Hotfix.RoomAdvice))), Times.Once);
     }
 
+    [Fact]
+    public void Execute_When_TheBaseIsAMarker_Then_VersionShouldBeAboveItAndTheMessageShouldSayIt()
+    {
+        this.testee.Version = "1.3";
+        this.testee.PatchStep = "10";
+        this.ArrangeHistory(CreateHistory("1.3.20", new[] { "1.3.20", "1.3.10" }, new[] { "1.3.20" }));
+
+        var result = this.testee.Execute();
+
+        result.Should().BeTrue();
+        this.testee.PackageVersion.Should().Be("1.3.30");
+        this.logger.Verify(x => x.LogInfo(It.Is<string>(message => message.StartsWith("SPP: Release tag base (pending marker): 1.3.20, "))), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("1.3.10", "1.3", new[] { "1.3.20", "1.3.10" }, new[] { "1.3.20" }, "1.3.30")]
+    [InlineData("1.3.10", "1.3", new[] { "1.3.20", "1.3.10" }, new string[0], "1.3.30")]
+    [InlineData("1.3.10", "1.4", new[] { "1.4.0", "1.3.10" }, new[] { "1.4.0" }, "1.4.10")]
+    [InlineData(null, "1.4", new[] { "1.4.0" }, new[] { "1.4.0" }, "1.4.10")]
+    [InlineData(null, "1.4", new[] { "1.4.0" }, new string[0], "1.4.10")]
+    public void Execute_When_AVersionIsTakenOnAnotherHistory_Then_ItShouldNotBeTakenAgain(string? baseVersion, string projectVersion, string[] takenVersions, string[] reservedVersions, string expectedVersion)
+    {
+        this.testee.Version = projectVersion;
+        this.testee.PatchStep = "10";
+        this.ArrangeHistory(CreateHistory(baseVersion, takenVersions, reservedVersions));
+
+        var result = this.testee.Execute();
+
+        result.Should().BeTrue();
+        this.testee.PackageVersion.Should().Be(expectedVersion);
+        this.logger.Verify(
+            x => x.LogMessage(It.Is<string>(message => message.Contains("is merged into HEAD, versioning without a base, above the taken versions of the line (1 release tags and pending markers are not merged)"))),
+            baseVersion == null ? Times.Once : Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null, "refs/versioneer/pending/")]
+    [InlineData("", "refs/versioneer/pending/")]
+    [InlineData("refs/release/pending/", "refs/release/pending/")]
+    public void Execute_When_ReleaseMarkerPrefixIsValid_Then_ItShouldBeUsed(string? markerPrefix, string expectedMarkerPrefix)
+    {
+        this.testee.ReleaseMarkerPrefix = markerPrefix;
+        this.ArrangeHistory(new GitReleaseHistory(NuGetVersion.Parse("1.0.7"), Array.Empty<string>(), Array.Empty<ReleaseNotesLine>()));
+
+        var result = this.testee.Execute();
+
+        result.Should().BeTrue();
+        this.gitReleaseHistoryProvider.Verify(x => x.Get(ProjectDirectory, It.Is<ReleaseTagFormat>(f => f.MarkerPrefix == expectedMarkerPrefix), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("refs/versioneer/pending")]
+    [InlineData("refs/tags/pending/")]
+    [InlineData("/")]
+    public void Execute_When_ReleaseMarkerPrefixIsInvalid_Then_ResultShouldBeFalseWithAClearError(string markerPrefix)
+    {
+        this.testee.ReleaseMarkerPrefix = markerPrefix;
+
+        var result = this.testee.Execute();
+
+        result.Should().BeFalse();
+        this.logger.Verify(x => x.LogError(It.Is<string>(message => message.StartsWith("SPP: SppReleaseMarkerPrefix must be a folder below refs/") && message.EndsWith(": " + markerPrefix))), Times.Once);
+    }
+
     [Theory]
     [InlineData("5", null, "SppPatchStep must be 1, 10 or 100: 5")]
     [InlineData("ten", null, "SppPatchStep must be 1, 10 or 100: ten")]
@@ -610,6 +674,17 @@ public class PreparePublishTaskReleaseTagTests
 
         result.Should().BeTrue();
         this.testee.PackageVersion.Should().Be("1.3.15");
+    }
+
+    private static GitReleaseHistory CreateHistory(string? baseVersion, string[] takenVersions, string[] reservedVersions)
+    {
+        return new GitReleaseHistory(
+            baseVersion == null ? null : NuGetVersion.Parse(baseVersion),
+            Array.Empty<string>(),
+            Array.Empty<ReleaseNotesLine>(),
+            null,
+            takenVersions.Select(NuGetVersion.Parse).ToList(),
+            reservedVersions.Select(NuGetVersion.Parse).ToList());
     }
 
     private void ArrangeHotfixBranch(string baseVersion, params (string Version, bool ContainsHead)[] unmergedReleases)

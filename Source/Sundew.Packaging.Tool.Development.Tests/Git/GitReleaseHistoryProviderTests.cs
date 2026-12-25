@@ -104,7 +104,7 @@ public class GitReleaseHistoryProviderTests
         var countAfterFirst = this.gitCommandRunner.Count;
         var second = this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
 
-        countAfterFirst.Should().BeGreaterThan(0);
+        countAfterFirst.Should().Be(1);
         this.gitCommandRunner.Count.Should().Be(countAfterFirst);
         second.Value!.BaseVersion.Should().Be(first.Value!.BaseVersion!);
         second.Value.ReleasedLines.Should().BeEquivalentTo(first.Value.ReleasedLines);
@@ -130,6 +130,46 @@ public class GitReleaseHistoryProviderTests
         first.Value!.UnmergedReleases.Should().ContainSingle();
         second.Value!.UnmergedReleases.Should().Equal(first.Value.UnmergedReleases);
         second.Value.GetDivergedRelease(10)!.Version.ToNormalizedString().Should().Be("1.3.20");
+    }
+
+    [Test]
+    public void Get_When_CachedWithMarkers_Then_TakenAndReservedVersionsShouldBeReadFromTheCacheWithoutAnotherGitProcess()
+    {
+        this.repository.Commit("Initial");
+        this.repository.Tag("v.1.3.10");
+        this.repository.Mark("v.1.3.20");
+        this.repository.Mark("v.2.0.0.1");
+
+        var first = this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
+        var second = this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
+
+        this.gitCommandRunner.Count.Should().Be(1);
+        second.Should().NotBeSameAs(first);
+        first.Value!.TakenVersions.Should().HaveCount(3);
+        second.Value!.TakenVersions.Should().Equal(first.Value.TakenVersions);
+        second.Value.ReservedVersions.Should().Equal(first.Value.ReservedVersions).And.HaveCount(2);
+        second.Value.BaseVersion!.ToNormalizedString().Should().Be("2.0.0.1");
+    }
+
+    [Test]
+    public void Get_When_CachedAndAMarkerIsAddedAndCompleted_Then_TheNewHistoryShouldBeRead()
+    {
+        this.repository.Commit("One", "First");
+        this.repository.Tag("v.1.0.0");
+        this.repository.Commit("Two", "Second");
+        this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
+
+        this.repository.Mark("v.1.0.1");
+        var marked = this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
+        this.repository.Tag("v.1.0.1");
+        this.repository.Git("update-ref", "-d", "refs/versioneer/pending/v.1.0.1");
+        var completed = this.testee.Get(this.repository.Directory, Format, GitReleaseHistoryReader.DefaultTrailer, this.cacheFilePath);
+
+        marked.Value!.IsReserved(marked.Value.BaseVersion!).Should().BeTrue();
+        marked.Value.PendingNotes.Should().Equal("Second");
+        completed.Value!.BaseVersion.Should().Be(marked.Value.BaseVersion!);
+        completed.Value.ReservedVersions.Should().BeEmpty();
+        completed.Value.PendingNotes.Should().BeEmpty();
     }
 
     [Test]

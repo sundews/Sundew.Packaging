@@ -19,8 +19,8 @@ using System.Text;
 /// </summary>
 /// <remarks>
 /// The key covers the content of HEAD, the branch it points to (its loose file or its packed-refs line), the length and last write time of packed-refs,
-/// the names and last write times of the files under refs/tags, whether the repository is a shallow clone, the tag format, the trailer and the version of this assembly.
-/// A commit, a checkout, a fetched or deleted tag, packing the references and turning a shallow clone into a full one all change it.
+/// the names and last write times of the files under refs/tags and under the prefix of the pending markers, whether the repository is a shallow clone, the tag format, the marker prefix, the trailer and the version of this assembly.
+/// A commit, a checkout, a fetched or deleted tag or marker, packing the references and turning a shallow clone into a full one all change it.
 /// </remarks>
 public static class GitReleaseFingerprint
 {
@@ -35,9 +35,10 @@ public static class GitReleaseFingerprint
     /// </summary>
     /// <param name="gitRepository">The git repository.</param>
     /// <param name="releaseTagFormat">The release tag format.</param>
+    /// <param name="markerPrefix">The prefix of the pending markers.</param>
     /// <param name="trailer">The trailer name.</param>
     /// <returns>The key, or <c>null</c> when the references cannot be read from files (a reftable, an unreadable .git file or HEAD), so nothing may be cached.</returns>
-    public static string? Compute(GitRepository gitRepository, string releaseTagFormat, string trailer)
+    public static string? Compute(GitRepository gitRepository, string releaseTagFormat, string markerPrefix, string trailer)
     {
         if (!gitRepository.CanReadReferences)
         {
@@ -51,6 +52,7 @@ public static class GitReleaseFingerprint
             var stringBuilder = new StringBuilder();
             stringBuilder.Append("spp=").Append(AssemblyIdentity).Append('\n');
             stringBuilder.Append("format=").Append(releaseTagFormat).Append('\n');
+            stringBuilder.Append("markerPrefix=").Append(markerPrefix).Append('\n');
             stringBuilder.Append("trailer=").Append(trailer).Append('\n');
             stringBuilder.Append("gitdir=").Append(gitDirectory).Append('\n');
             var headPath = Path.Combine(gitDirectory, Head);
@@ -96,16 +98,8 @@ public static class GitReleaseFingerprint
 
             stringBuilder.Append('\n');
             stringBuilder.Append("shallow=").Append(gitRepository.IsShallow ? "yes" : "no").Append('\n');
-            var tagsDirectory = new DirectoryInfo(Path.Combine(commonDirectory, RefsTags));
-            if (tagsDirectory.Exists)
-            {
-                foreach (var tagFile in tagsDirectory.EnumerateFiles("*", SearchOption.AllDirectories)
-                             .Select(x => (Name: x.FullName.Substring(tagsDirectory.FullName.Length), Ticks: x.LastWriteTimeUtc.Ticks))
-                             .OrderBy(x => x.Name, StringComparer.Ordinal))
-                {
-                    stringBuilder.Append("tag=").Append(tagFile.Name).Append('/').Append(tagFile.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                }
-            }
+            AppendReferenceFiles(stringBuilder, "tag=", Path.Combine(commonDirectory, RefsTags));
+            AppendReferenceFiles(stringBuilder, "marker=", Path.Combine(commonDirectory, markerPrefix.TrimEnd('/')));
 
             using var sha256 = SHA256.Create();
             var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(stringBuilder.ToString()));
@@ -118,6 +112,22 @@ public static class GitReleaseFingerprint
         catch (UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    private static void AppendReferenceFiles(StringBuilder stringBuilder, string label, string directoryPath)
+    {
+        var directory = new DirectoryInfo(directoryPath);
+        if (!directory.Exists)
+        {
+            return;
+        }
+
+        foreach (var file in directory.EnumerateFiles("*", SearchOption.AllDirectories)
+                     .Select(x => (Name: x.FullName.Substring(directory.FullName.Length), Ticks: x.LastWriteTimeUtc.Ticks))
+                     .OrderBy(x => x.Name, StringComparer.Ordinal))
+        {
+            stringBuilder.Append(label).Append(file.Name).Append('/').Append(file.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
     }
 

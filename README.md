@@ -65,12 +65,26 @@ To disable this option, define the constant: **SPP_DISABLE_COPY_LOCAL_SOURCE_PDB
 
 ### **3.8 Release tags and release notes**
 Set **SppReleaseTagFormat** (e.g. ```v.{Version}```) to take the base of the version from the git tags of the releases and the release notes from the commit messages. Empty (the default) leaves versioning exactly as without it.
-- **Base**: the highest stable version (no prerelease label) of the tags that match the format and are merged into HEAD (what ```git tag --merged HEAD --list v.*``` lists). The part of the tag in place of **{Version}** is parsed as a NuGet version.
+- **Base**: the highest stable version (no prerelease label) of the tags that match the format and are merged into HEAD (what ```git tag --merged HEAD --list v.*``` lists), and of the pending markers merged into HEAD (below). The part of the tag in place of **{Version}** is parsed as a NuGet version.
 - **Version**: the versioning mode runs over max(**Version** of the project, the base) by Major.Minor(.Patch), and the base counts as a release of its line, as if a feed contained it.
   E.g. **Version** 18.0.0 and the tag ```v.18.0.5``` give 18.0.6 (locally 18.0.6-u&lt;UTC&gt;-local) also when no feed has 18.0.5, a feed with 18.0.7 still gives 18.0.8, and **Version** 19.0.0 gives 19.0.0 as without tags.
   With **SppPatchStep** 10 or 100 the next ordinary patch is the next multiple of the step instead (tag ```v.18.0.10``` gives 18.0.20), and a build on a hotfix branch that has diverged from a newer release of the line is a hotfix of the base (18.0.11), see [3.9 Patch steps and hotfixes](#39-patch-steps-and-hotfixes).
-- Without git, outside a repository, in a shallow clone (its truncated history lacks tags and gives wrong notes; check out with ```fetch-depth: 0``` or run ```git fetch --unshallow --tags```), when git fails or when no tag matches,
-  the version is computed as without **SppReleaseTagFormat**, no release notes are generated, and a low-importance message says why. **SppForceVersion** still wins.
+- **Taken versions**: the stable versions of all release tags and pending markers count as released, on any line and also when they are not merged into HEAD, as if a feed contained them. So a build never computes the version of a release that was tagged on another branch and that no feed shows yet.
+  E.g. **Version** 18.0.0, ```v.18.0.5``` merged into HEAD and ```v.18.0.6``` on another branch give 18.0.7.
+  This holds for **AutomaticLatestPatch** and **AutomaticLatestRevision**. **IncrementPatchIfStableExistForPrerelease** only looks at the version it runs over: a prerelease gets the next patch when that version is taken, even if the next patch is taken too, and a stable build keeps the number. The other modes and **SppVersionFormat** take the number of the project literally, as without tags.
+  When such a version decides the number, the build logs it, e.g. ```SPP: Versioning above 18.0.6, which is taken by a release tag``` or ```... which is reserved by a pending marker```.
+- **Pending markers**: Versioneer (```vnr```) reserves a stable version before the release is built, with a git reference that has the name of the tag to come, e.g. ```refs/versioneer/pending/v.18.0.6```. When the release is tagged, the marker is deleted. After a failed release it stays, and its version is not used again.
+  A marker counts for the base, the taken versions and hotfixes like a release tag, but it is no release: the release notes only follow the tags. A marker whose version has a tag, on any commit, is a leftover, and only the tag counts.
+  **SppReleaseMarkerPrefix** (default ```refs/versioneer/pending/```) is where the markers are; it must be the ```markerPrefix``` of ```versioneer.yml```. Without markers nothing changes, and no network is used: only the markers in the local repository count.
+  A clone does not have them, since ```git clone``` and ```git fetch``` only bring branches and tags. To get them, run this once in the clone; every ```git fetch``` without a branch name then brings the markers too:
+  ```
+  git config --add remote.origin.fetch "+refs/versioneer/pending/*:refs/versioneer/pending/*"
+  git config remote.origin.prune true
+  ```
+  The second line removes the markers that are gone from the remote, and also the ones that were only made locally. It applies to remote-tracking branches too. Without it an abandoned marker keeps its version taken in that clone.
+- Without git, outside a repository, in a shallow clone (its truncated history lacks tags and gives wrong notes; check out with ```fetch-depth: 0``` or run ```git fetch --unshallow --tags```) or when git fails,
+  the version is computed as without **SppReleaseTagFormat**, no release notes are generated, and a low-importance message says why. When no tag or marker is merged into HEAD, there is no base, but the versions on other branches are still taken, and the message says so.
+  **SppForceVersion** still wins and is not compared with the taken versions.
 - **Release notes**: unless **SppGenerateReleaseNotes** is ```false``` or the project sets **PackageReleaseNotes**, the package release notes are made from the ```Release-Note:``` trailers (**SppReleaseNoteTrailer**) of the commits in the history of HEAD:
   ```
   Added MultiLock
@@ -78,7 +92,7 @@ Set **SppReleaseTagFormat** (e.g. ```v.{Version}```) to take the base of the ver
   Release-Note: MultiLock
   Release-Note: .NET 11 support
   ```
-  A note belongs to the lowest stable release tag that contains its commit (the release that shipped it first, so a fix merged from a maintenance line is listed once, under that line), and notes that no release contains yet belong to the version being built.
+  A note belongs to the lowest stable release tag that contains its commit (the release that shipped it first, so a fix merged from a maintenance line is listed once, under that line), and notes that no release contains yet belong to the version being built. A pending marker releases nothing: the notes of a failed release appear under the release that ships its commits.
   The text has one line per Major.Minor, newest first, with the notes in commit order and without duplicates, in the style of hand-written Sundew release notes:
   ```
   18.1 - MultiLock, .NET 11 support
@@ -86,15 +100,15 @@ Set **SppReleaseTagFormat** (e.g. ```v.{Version}```) to take the base of the ver
   ```
 - **SppReleaseNotesFile**: when set and the file exists, its text becomes **PackageReleaseNotes** (in CI, the file written by ```spt release-notes```, see [4.3 spt release-notes](#43-spt-release-notes)); it works with or without **SppReleaseTagFormat**.
   A project's own **PackageReleaseNotes** is never overwritten.
-- **Speed**: the base, the notes and the release tags of the base's line that are not merged into HEAD (for hotfixes) come from one ```git log``` and are cached per project in ```obj/<Configuration>/<Project>.spprh```. The cache is used while the files of the repository say nothing changed: the content of HEAD, the branch it points to (its file or its line in packed-refs),
-  the length and time of packed-refs, the names and times of the files under refs/tags, whether the repository is shallow, the tag format, the trailer and the version of Sundew.Packaging.Publish. These files are read directly (also through the .git file of a linked work tree or a submodule), so a build with a valid cache runs no git process.
+- **Speed**: the base, the notes, the taken versions and the releases of the base's line that are not merged into HEAD (for hotfixes) come from one ```git log``` and are cached per project in ```obj/<Configuration>/<Project>.spprh```. The cache is used while the files of the repository say nothing changed: the content of HEAD, the branch it points to (its file or its line in packed-refs),
+  the length and time of packed-refs, the names and times of the files under refs/tags and under **SppReleaseMarkerPrefix**, whether the repository is shallow, the tag format, the marker prefix, the trailer and the version of Sundew.Packaging.Publish. These files are read directly (also through the .git file of a linked work tree or a submodule), so a build with a valid cache runs no git process.
   A repository with reftable references is not cached; git runs on every build. A shallow clone is neither read nor cached. The ```u<UTC>``` timestamp of a prerelease is never cached.
-- **Visual Studio**: HEAD, the current branch file, packed-refs and the files under refs/tags are added as **UpToDateCheckInput** items, so a commit, a checkout or a fetched tag builds the project again and gives it a new version.
+- **Visual Studio**: HEAD, the current branch file, packed-refs and the files under refs/tags and under **SppReleaseMarkerPrefix** are added as **UpToDateCheckInput** items, so a commit, a checkout or a fetched tag or marker builds the project again and gives it a new version.
 
 ### **3.9 Patch steps and hotfixes**
 **SppPatchStep** (```1```, the default, ```10``` or ```100```; ```spt``` ```--patch-step```) makes **AutomaticLatestPatch** count ordinary patches in steps, leaving room for hotfixes of older releases:
 with 10, the ordinary patches are 1.3.0, 1.3.10, 1.3.20, and 1.3.11 to 1.3.19 are the room for hotfixes of 1.3.10. A step of 1 leaves no room and is exactly the versioning without a step. Any other value is a build error.
-- **Ordinary patch**: the next multiple of the step after the latest stable version of the line, where the latest is the higher of the feeds' newest stable version of the Major.Minor and the release tag base (as in [3.8](#38-release-tags-and-release-notes)): ```(latest.Patch / step + 1) * step```.
+- **Ordinary patch**: the next multiple of the step after the latest stable version of the line, where the latest is the highest of the feeds' newest stable version of the Major.Minor, the release tag base and the taken versions of the Major.Minor (as in [3.8](#38-release-tags-and-release-notes)): ```(latest.Patch / step + 1) * step```.
   So 1.3.10 and 1.3.11 both give 1.3.20 (never 1.3.21). A minor or major bump starts the new line at .0, and a line with no stable version yet starts at the project's **Version**, as without a step. The step applies below 1.0 too.
   Only **AutomaticLatestPatch** uses the step; **AutomaticLatestRevision**, **IncrementPatchIfStableExistForPrerelease**, **AlwaysIncrementPatch** and **NoChange** ignore it.
 - **Hotfix**: the release tag base with the next patch (base 1.3.10 gives 1.3.11), also when the feeds have a higher version of the line.
@@ -108,19 +122,19 @@ with 10, the ordinary patches are 1.3.0, 1.3.10, 1.3.20, and 1.3.11 to 1.3.19 ar
 - **SppHotfix** (```spt``` ```--hotfix```) decides whether the build is a hotfix:
   - empty (the default): as the stage says. On a hotfix branch the hotfix is detected (below); any other build is not a hotfix.
   - ```auto``` (any case): detected, also when the build is not on a hotfix branch.
-  - ```true```: a hotfix of the base, without detection. It needs a step of 10 or 100 and a base (a release tag merged into HEAD, or ```spt version --base```); otherwise it is an error.
+  - ```true```: a hotfix of the base, without detection. It needs a step of 10 or 100 and a base (a release tag or pending marker merged into HEAD, or ```spt version --base```); otherwise it is an error.
   - ```false```: an ordinary version, also on a hotfix branch.
 
   The build logs why, e.g. ```Hotfix: on hotfix branch (stage production matched Hotfix), detecting```, ```Hotfix: not a hotfix branch, so not a hotfix``` or ```Hotfix: SppHotfix auto: detecting although not a hotfix branch```.
   With step 1 a hotfix is impossible: a hotfix branch is an ordinary build (no error, nothing logged), and ```true``` is an error.
-- **Detection** from the release tags (**SppReleaseTagFormat**): with a step above 1, HEAD is a hotfix of its base when the highest stable release tag of the base's Major.Minor that is not merged into HEAD is at or above the next ordinary patch after the base
-  (e.g. ```v.1.3.20``` for base 1.3.10) and HEAD is not an ancestor of that tag's commit (HEAD has diverged from it). When HEAD is an ancestor of it, the build is a stale run of older history and versions as an ordinary patch.
+- **Detection** from the release tags (**SppReleaseTagFormat**): with a step above 1, HEAD is a hotfix of its base when a stable release tag or pending marker of the base's Major.Minor that is not merged into HEAD is at or above the next ordinary patch after the base
+  (e.g. ```v.1.3.20``` for base 1.3.10) and HEAD is not an ancestor of the commit of any of them (HEAD has diverged from all of them). When HEAD is an ancestor of one of them, the build is a stale run of older history and versions as an ordinary patch.
   A tag in the base's own room (another hotfix of the base, e.g. ```v.1.3.11``` on another branch) does not make HEAD a hotfix, and a hotfix merged back into main makes it the base of main, whose next ordinary patch is then 1.3.20.
   A version format (**SppVersionFormat**, ```--version-format```) or another versioning mode than **AutomaticLatestPatch** is never detected as a hotfix.
   A detected hotfix that moves to a newer line, with a minor or major bump (```spt version --bump```) or a project **Version** on a newer Major.Minor than the base (a hotfix branch at 1.4 while main released 1.3.20), cannot be a hotfix.
   A prerelease then versions as an ordinary version of the new line, since it is only a preview. A stable release is refused, so that a person decides: on a hotfix branch, keep the change to a patch, or set **SppHotfix** to ```false``` to release the ordinary version of the new line.
   Versioneer's ```vnr conclude``` refuses the same case for the same reason.
-- A hotfix is refused (a build error, or a non-zero exit code of ```spt version```) when a stable version is already in the base's room, on a feed or as a release tag (a second hotfix branch off the same release),
+- A hotfix is refused (a build error, or a non-zero exit code of ```spt version```) when a stable version is already in the base's room, on a feed, as a release tag or as a pending marker (a second hotfix branch off the same release),
   or when the room is full (base 1.3.19 with step 10). The message says what to do: build from a commit that contains the existing hotfix, or release an ordinary patch or minor from main.
   Prereleases in the room do not refuse it. A requested hotfix (```true```) is also refused with a minor or major bump, a project **Version** on a newer Major.Minor than the base, a version format, or another versioning mode than **AutomaticLatestPatch**: a hotfix can only be a patch.
 - A prerelease of a hotfix is the hotfix's patch with the usual prerelease postfix, e.g. 1.3.11-u&lt;UTC&gt;-ci, which sorts below the ordinary 1.3.20-u&lt;UTC&gt;-ci.
@@ -223,13 +237,14 @@ Packages for the three sources above are versioned differently:
 - **SppVersioningMode** = specifies the mode for versioning prerelease versions:
   - **AutomaticLatestPatch** = (default) ignores the patch component of the current version and sets it to the latest matching (Major and Minor) package patch version incremented by 1,
     or with **SppPatchStep** 10 or 100 to the next multiple of the step after it (see [3.9 Patch steps and hotfixes](#39-patch-steps-and-hotfixes)). It is the only mode that uses the patch step. 
+    With **SppReleaseTagFormat**, the versions of the release tags and pending markers count as if there were packages of them, here and in **AutomaticLatestRevision**.
   - **AutomaticLatestRevision** = ignores the revision component of the current version and sets it to the latest matching (Major and Minor and Patch) package revision version incremented by 1. 
-  - **IncrementPatchIfStableExistForPrerelease** = increments the patch part with 1, if the stable version already exists.
+  - **IncrementPatchIfStableExistForPrerelease** = increments the patch part with 1, if the stable version already exists, on a feed or as a release tag or pending marker (**SppReleaseTagFormat**). A stable build keeps the version of the project, also when it is taken.
   - **AlwaysIncrementPatch** = increments the patch part with 1.
   - **NoChange** = does not change the version number.
 - **SppPatchStep** = (default: **1**) The step of the ordinary patches of **AutomaticLatestPatch**: ```1```, ```10``` or ```100```. With 10, ordinary patches are 1.3.0, 1.3.10, 1.3.20, leaving 1.3.11 to 1.3.19 for hotfixes of 1.3.10.
   Any other value is a build error. See [3.9 Patch steps and hotfixes](#39-patch-steps-and-hotfixes).
-- **SppHotfix** = (default: **empty**) Whether the version is a hotfix of the release tag base (its next patch): empty is as the stage says (detected from the release tags, **SppReleaseTagFormat**, only on a hotfix branch: the ```Hotfix``` group of the stage pattern matched),
+- **SppHotfix** = (default: **empty**) Whether the version is a hotfix of the release tag base (its next patch): empty is as the stage says (detected from the release tags and pending markers, **SppReleaseTagFormat**, only on a hotfix branch: the ```Hotfix``` group of the stage pattern matched),
   ```auto``` detects it on any build, ```true``` or ```false``` decide it.
   ```true``` needs a **SppPatchStep** of 10 or 100 and a release tag base. Any other value is a build error. See [3.9 Patch steps and hotfixes](#39-patch-steps-and-hotfixes).
 - **SppAllowLocalSource** = (default: **true**) specifies whether local source is allowed. Usefull for CI environments to disable local source if none of the stages where matched.
@@ -278,8 +293,10 @@ Packages for the three sources above are versioned differently:
 - **SppForceVersion** = (default: **null**) Forces the version to the specified value if not null.
 - **SppDisable** = (default: **null**) Disables SPP completely.
 - **SppWorkLocally** = (default: **false**) Enables package creation is set.
-- **SppReleaseTagFormat** = (default: **empty**, off) The format of the git tags of the releases, e.g. ```v.{Version}```. When set, the highest stable tag merged into HEAD is the base of the version and the release notes can come from commit trailers, see [3.8 Release tags and release notes](#38-release-tags-and-release-notes).
+- **SppReleaseTagFormat** = (default: **empty**, off) The format of the git tags of the releases, e.g. ```v.{Version}```. When set, the highest stable tag merged into HEAD is the base of the version, the versions of all release tags are taken and the release notes can come from commit trailers, see [3.8 Release tags and release notes](#38-release-tags-and-release-notes).
   The format must contain **{Version}** once and no white space or glob characters (```*```, ```?```, ```[```, ```\```).
+- **SppReleaseMarkerPrefix** = (default: **refs/versioneer/pending/**) With **SppReleaseTagFormat**, the prefix of the pending markers, the git references with which Versioneer reserves a version until its release is tagged, see [3.8 Release tags and release notes](#38-release-tags-and-release-notes).
+  It must be the same as ```markerPrefix``` in ```versioneer.yml```: a folder below ```refs/``` that ends with ```/```, not in ```refs/tags/```, ```refs/heads/``` or ```refs/remotes/```, nor in ```refs/worktree/```, ```refs/bisect/``` or ```refs/rewritten/```, which belong to one work tree. Any other value is a build error.
 - **SppGenerateReleaseNotes** = (default: **true**) With **SppReleaseTagFormat**, fills an empty **PackageReleaseNotes** from the release note trailers of the commits. Set to ```false``` to leave **PackageReleaseNotes** alone.
 - **SppReleaseNotesFile** = (default: **null**) A file whose text becomes **PackageReleaseNotes** when the file exists and the project sets no **PackageReleaseNotes**, e.g. the output of ```spt release-notes```. A relative path is relative to the directory the build was started from.
 - **SppReleaseNoteTrailer** = (default: **Release-Note**) The name of the commit message trailer that holds a release note (letters, digits and dashes). An invalid name gives a warning (a low-importance message when no notes are generated):
@@ -393,8 +410,9 @@ Help
      -pf  | --project-file          | The project file                                                                                          | Required
      -sf  | --stage-file            | The stage file written by the stage verb                                                                  | Required
      -b   | --bump                  | The bump: none, patch, minor or major (e.g. from sva --projects); empty is none                           | Default: none
-          | --base                  | The last release the bump applies to (e.g. 18.0.3); empty: the highest tag (--tag-format), else none      | Default: [none]
+          | --base                  | The last release the bump applies to (e.g. 18.0.3); empty: the highest tag or marker, else none           | Default: [none]
           | --tag-format            | The release tag format (e.g. v.{Version}), which gives the base when --base is empty                      | Default: The SppReleaseTagFormat property of the project
+          | --marker-prefix         | The prefix of Versioneer's pending markers, whose versions count as taken like those of the tags          | Default: The SppReleaseMarkerPrefix property of the project, else refs/versioneer/pending/
           | --patch-step            | The patch step of automatic-latest-patch: 1, 10 or 100 (10 gives 1.3.0, 1.3.10, 1.3.20)                   | Default: The SppPatchStep property of the project, else 1
           | --hotfix                | true: a hotfix of the base, false: an ordinary version, auto: detect; empty: detect on a hotfix branch    | Default: The SppHotfix property of the project, else empty
           | --prerelease-format     | The prerelease format.                                                                                    | Default: [Prefix-]u{DateTime}-{Stage}[-Postfix]
@@ -415,9 +433,10 @@ Help
      -pf  | --project-file          | The project file, whose SppReleaseTagFormat and SppReleaseNoteTrailer properties are the defaults         | Default: [none]
      -wd  | --directory             | A directory in the git repository                                                                         | Default: The directory of the project file, else the current directory
           | --tag-format            | The release tag format                                                                                    | Default: The SppReleaseTagFormat property of the project, else v.{Version}
-          | --version               | The version being built; its Major.Minor labels the notes that no release contains yet                    | Default: The next patch after the highest release tag
+          | --version               | The version being built; its Major.Minor labels the notes that no release contains yet                    | Default: The next patch after the highest release tag or pending marker
           | --output                | The file to write the release notes to                                                                    | Default: stdout
           | --trailer               | The name of the commit message trailer that holds a release note                                          | Default: The SppReleaseNoteTrailer property of the project, else Release-Note
+          | --marker-prefix         | The prefix of Versioneer's pending markers, which only affect the label without --version                 | Default: The SppReleaseMarkerPrefix property of the project, else refs/versioneer/pending/
    push                             Pushes the specified package(s) to a source
      -s   | --source                | The source used to push packages.                                                                         | Required
      -k   | --api-key               | The api key to be used for the push.                                                                      | Required
@@ -544,14 +563,17 @@ checkout (fetch-depth 0) -> ```spt stage``` -> restore with the feeds of the sta
   With ```--base```, the version is above the base even when the feeds of the stage do not contain it (e.g. the stage ```none```, which only uses the local source): when the project version is lower,
   the versioning mode starts from the base with the next patch (```AlwaysIncrementPatch```: from the base, ```AutomaticLatestRevision```: from the base with the next revision).
   So project 18.0.0 with base 18.0.3 gives 18.0.4 (or 18.0.4-u...) in every mode, also when no feed has 18.0.3.
-* ```--tag-format``` (default: the **SppReleaseTagFormat** property of the project): when ```--base``` is empty and a format is known, the base is the highest stable release tag merged into HEAD, found as in Sundew.Packaging.Publish (see [3.8](#38-release-tags-and-release-notes)),
-  and the message says ```base: 18.0.5 from tag v.18.0.5```. Without git, outside a repository, in a shallow clone or without a matching tag there is no base, with a message. ```--base``` still wins.
+* ```--tag-format``` (default: the **SppReleaseTagFormat** property of the project): when ```--base``` is empty and a format is known, the base is the highest stable release tag or pending marker merged into HEAD, found as in Sundew.Packaging.Publish (see [3.8](#38-release-tags-and-release-notes)),
+  and the message says ```base: 18.0.5 from tag v.18.0.5``` or ```base: 18.0.6 from marker refs/versioneer/pending/v.18.0.6```. Without git, outside a repository, in a shallow clone or without a matching tag or marker there is no base, with a message.
+  The versions of all release tags and pending markers are taken, also those that are not merged into HEAD and also without a base. ```--base``` still wins, and then no tags and markers are read.
   A base counts as a release of its line, as if a feed contained it: base 18.0.5 and a feed whose newest 18.0 version is 18.0.2 give 18.0.6.
+* ```--marker-prefix``` (default: the **SppReleaseMarkerPrefix** property of the project, else ```refs/versioneer/pending/```): the prefix of the pending markers, the versions that Versioneer has reserved for releases that are not tagged yet (see [3.8](#38-release-tags-and-release-notes)).
+  Don't run ```spt version``` for a build whose version ```vnr conclude``` gives: the marker of that build then counts as taken, and ```spt version``` gives the version after it.
 * ```--patch-step``` (```1```, ```10``` or ```100```; default: the **SppPatchStep** property of the project, else 1) and ```--hotfix``` (```auto```, ```true```, ```false```, or empty for as the stage says; default: the **SppHotfix** property of the project, else empty)
   work as in Sundew.Packaging.Publish (see [3.9 Patch steps and hotfixes](#39-patch-steps-and-hotfixes)); a value given on the command line wins over the project.
   With step 10, base 18.0.10 gives 18.0.20 for ```none```/```patch``` (also when the stage has no feed), and a hotfix of base 18.0.10 gives 18.0.11 (a bump of ```patch``` or ```none``` is ignored; with ```minor``` or ```major``` a detected hotfix is refused in a stable stage, unless ```--hotfix false```, and becomes an ordinary version of the new line in a prerelease stage, and ```--hotfix true``` is refused).
   Empty detects a hotfix only when the stage file says ```"hotfixBranch": true```; ```spt version``` matches no stage itself.
-  A hotfix is detected only for a base from the release tags; with ```--base```, pass ```--hotfix true```, and only the feeds are checked for a version in the room (no tags are read).
+  A hotfix is detected only for a base from the release tags or pending markers; with ```--base```, pass ```--hotfix true```, and only the feeds are checked for a version in the room (no tags and markers are read).
   ```spt stage-build``` takes ```--patch-step``` too (default: the **SppPatchStep** property of the project), but it has no base and so no hotfixes.
 * ```--prerelease-format``` (default ```[Prefix-]u{DateTime}-{Stage}[-Postfix]```), ```--prerelease-prefix``` and ```--prerelease-postfix``` (override the prefix and postfix of the file; an empty value counts as not given), ```--metadata```, ```--version-format```,
   ```--configuration``` (the configuration used to evaluate the project; default: the ```Configuration``` property of the stage file, else Debug), ```--directory``` (default: the directory of the project file) and the output options.
@@ -560,13 +582,15 @@ checkout (fetch-depth 0) -> ```spt stage``` -> restore with the feeds of the sta
 * Output names: all names of ```stage-build``` (```{Version}```, ```{FullVersion}```, the version parts, ```{PackageId}```, ```{Stage}```, the properties of the stage, ...) plus **{Bump}** (```none```, ```patch```, ```minor``` or ```major```), **{Base}** (the base version, or empty) and **{Hotfix}** (```true``` when the version is a hotfix of the base, else ```false```).
   The stage file has no API keys, so **{ApiKey}** and **{SymbolsApiKey}** are only available from ```spt stage```.
 * The exit code is non-zero when no version could be computed: an unreadable stage file, a stage file with another schema, an unknown bump, a base that is not a version, a project version that cannot be parsed, a stage whose feed or push source is disabled (```-```),
-  an invalid ```--patch-step``` or ```--hotfix```, or a refused hotfix (its room is taken or full, ```--hotfix true``` with step 1, without a base, with a minor or major bump or a version format, or a hotfix detected in a stable stage that moves to a newer line).
+  an invalid ```--patch-step```, ```--hotfix``` or ```--marker-prefix```, or a refused hotfix (its room is taken or full, ```--hotfix true``` with step 1, without a base, with a minor or major bump or a version format, or a hotfix detected in a stable stage that moves to a newer line).
 
 ### **4.3 spt release-notes**
 * Writes the release notes of the ```Release-Note:``` trailers of the commits in the history of HEAD, as Sundew.Packaging.Publish makes them with **SppReleaseTagFormat** (see [3.8](#38-release-tags-and-release-notes)): one line per Major.Minor, newest first, ```M.m - note, note```,
   each note under the lowest stable release tag that contains its commit, and the notes that no release contains first, labelled with the line of ```--version```.
+  A pending marker of Versioneer is not a release: in the run of a stable release, whose own marker is at HEAD, the notes still start after the last release tag.
 * ```--project-file``` and/or ```--directory``` (a directory in the repository; default: the directory of the project file, else the current directory), ```--tag-format``` (default: the **SppReleaseTagFormat** property of the project, else ```v.{Version}```),
-  ```--version``` (the version being built; without it the notes that no release contains are labelled with the line of the next patch after the highest tag, or of the project version when there is no tag), ```--output``` (default: stdout) and ```--trailer``` (default: the **SppReleaseNoteTrailer** property of the project, else ```Release-Note```).
+  ```--version``` (the version being built; without it the notes that no release contains are labelled with the line of the next patch after the highest tag or pending marker, or of the project version when there is none), ```--output``` (default: stdout) and ```--trailer``` (default: the **SppReleaseNoteTrailer** property of the project, else ```Release-Note```).
+  ```--marker-prefix``` (default: the **SppReleaseMarkerPrefix** property of the project, else ```refs/versioneer/pending/```) is only used without ```--version```, since the markers only affect that label.
 * Runs one ```git log``` (well under a second on a repository with 150 tags). Exits with 0 and an empty output (an empty file with ```--output```) when there are no notes, and non-zero outside a repository, when git fails, in a shallow clone (the notes need the full history and the tags) or for an invalid argument.
 * Pass at least one option: Sundew.CommandLine 10.0.19 does not recognize a verb given alone.
 * E.g. ```spt release-notes --project-file Source/MyPackage/MyPackage.csproj --version 18.1.0 --output release-notes.md```:
@@ -576,6 +600,8 @@ checkout (fetch-depth 0) -> ```spt stage``` -> restore with the feeds of the sta
   ```
 
 ### **4.4 GitHub Actions example**
+This example shows ```vnr``` from before it kept the versions as release tags and pending markers in the repository; the README of Versioneer has the current pipeline.
+
 Based on the workflow of [Sundew.Base](https://github.com/sundews/Sundew.Base/blob/main/.github/workflows/dotnet.yml), with Versioneer (```vnr```) allocating the version and the release notes from commit trailers.
 The job needs ```permissions: { contents: write, id-token: write }```: ```id-token``` for the lease of ```vnr```, ```contents``` for ```gh release create```.
 ```yaml

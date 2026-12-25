@@ -17,6 +17,7 @@ using Sundew.Packaging.Git;
 public class GitReleaseFingerprintTests
 {
     private const string Format = "v.{Version}";
+    private const string MarkerPrefix = ReleaseTagFormat.DefaultMarkerPrefix;
     private const string Trailer = "Release-Note";
     private GitTestRepository repository = null!;
 
@@ -46,14 +47,15 @@ public class GitReleaseFingerprintTests
     }
 
     [Test]
-    public void Compute_When_FormatOrTrailerDiffers_Then_KeyShouldChange()
+    public void Compute_When_FormatMarkerPrefixOrTrailerDiffers_Then_KeyShouldChange()
     {
         var gitRepository = GitRepository.Find(this.repository.Directory)!;
 
-        var key = GitReleaseFingerprint.Compute(gitRepository, Format, Trailer);
+        var key = GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, Trailer);
 
-        GitReleaseFingerprint.Compute(gitRepository, "release/{Version}", Trailer).Should().NotBe(key);
-        GitReleaseFingerprint.Compute(gitRepository, Format, "Changelog").Should().NotBe(key);
+        GitReleaseFingerprint.Compute(gitRepository, "release/{Version}", MarkerPrefix, Trailer).Should().NotBe(key);
+        GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, "Changelog").Should().NotBe(key);
+        GitReleaseFingerprint.Compute(gitRepository, Format, "refs/pending/", Trailer).Should().NotBe(key);
     }
 
     [Test]
@@ -110,6 +112,34 @@ public class GitReleaseFingerprintTests
     }
 
     [Test]
+    public void Compute_When_AMarkerIsAddedPackedOrDeleted_Then_KeyShouldChangeEachTime()
+    {
+        var before = this.Compute();
+
+        this.repository.Mark("Unit/v.1.0.1");
+        var added = this.Compute();
+        this.repository.Git("pack-refs", "--all");
+        var packed = this.Compute();
+        this.repository.Git("update-ref", "-d", MarkerPrefix + "Unit/v.1.0.1");
+        var deleted = this.Compute();
+
+        new[] { before, added, packed, deleted }.Should().OnlyHaveUniqueItems().And.NotContainNulls();
+    }
+
+    [Test]
+    public void Compute_When_ALooseMarkerIsDeleted_Then_KeyShouldBeAsBeforeIt()
+    {
+        var before = this.Compute();
+        this.repository.Mark("v.1.0.1", isAnnotated: false);
+        var added = this.Compute();
+
+        this.repository.Git("update-ref", "-d", MarkerPrefix + "v.1.0.1");
+
+        added.Should().NotBe(before);
+        this.Compute().Should().Be(before);
+    }
+
+    [Test]
     public void Compute_When_TheShallowFileIsRemoved_Then_KeyShouldChange()
     {
         var shallowFilePath = Path.Combine(this.repository.GitDirectory, "shallow");
@@ -153,7 +183,7 @@ public class GitReleaseFingerprintTests
         var workTreeDirectory = Path.Combine(this.repository.RootDirectory, "worktree");
         this.repository.Git("worktree", "add", "-q", "-b", "feature", workTreeDirectory);
         var gitRepository = GitRepository.Find(Path.Combine(workTreeDirectory))!;
-        var before = GitReleaseFingerprint.Compute(gitRepository, Format, Trailer);
+        var before = GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, Trailer);
 
         this.repository.CommitIn(workTreeDirectory, "In work tree");
 
@@ -162,7 +192,7 @@ public class GitReleaseFingerprintTests
         Path.GetFullPath(gitRepository.CommonDirectory!).TrimEnd(Path.DirectorySeparatorChar).Should().Be(Path.GetFullPath(this.repository.GitDirectory));
         gitRepository.GitDirectory.Should().NotBe(gitRepository.CommonDirectory);
         before.Should().NotBeNull();
-        GitReleaseFingerprint.Compute(gitRepository, Format, Trailer).Should().NotBe(before);
+        GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, Trailer).Should().NotBe(before);
     }
 
     [Test]
@@ -175,7 +205,7 @@ public class GitReleaseFingerprintTests
         var gitRepository = GitRepository.Find(directory)!;
 
         gitRepository.CanReadReferences.Should().BeFalse();
-        GitReleaseFingerprint.Compute(gitRepository, Format, Trailer).Should().BeNull();
+        GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, Trailer).Should().BeNull();
     }
 
     [Test]
@@ -186,7 +216,7 @@ public class GitReleaseFingerprintTests
         var gitRepository = GitRepository.Find(this.repository.Directory)!;
 
         gitRepository.UsesReftable.Should().BeTrue();
-        GitReleaseFingerprint.Compute(gitRepository, Format, Trailer).Should().BeNull();
+        GitReleaseFingerprint.Compute(gitRepository, Format, MarkerPrefix, Trailer).Should().BeNull();
     }
 
     [Test]
@@ -196,18 +226,20 @@ public class GitReleaseFingerprintTests
         reftableRepository.Commit("One", "First");
         reftableRepository.Tag("v.1.0.0");
         reftableRepository.Commit("Two", "Second");
+        reftableRepository.Mark("v.1.0.1");
         var cacheFilePath = Path.Combine(reftableRepository.RootDirectory, "cache.spprh");
 
         var result = new GitReleaseHistoryProvider(new GitCommandRunner()).Get(reftableRepository.Directory, ReleaseTagFormat.Create(Format).Value!, Trailer, cacheFilePath);
 
         GitRepository.Find(reftableRepository.Directory)!.UsesReftable.Should().BeTrue();
-        result.Value!.BaseVersion!.ToNormalizedString().Should().Be("1.0.0");
+        result.Value!.BaseVersion!.ToNormalizedString().Should().Be("1.0.1");
+        result.Value.ReservedVersions.Should().ContainSingle();
         result.Value.PendingNotes.Should().Equal("Second");
         File.Exists(cacheFilePath).Should().BeFalse();
     }
 
     private string? Compute()
     {
-        return GitReleaseFingerprint.Compute(GitRepository.Find(this.repository.Directory)!, Format, Trailer);
+        return GitReleaseFingerprint.Compute(GitRepository.Find(this.repository.Directory)!, Format, MarkerPrefix, Trailer);
     }
 }

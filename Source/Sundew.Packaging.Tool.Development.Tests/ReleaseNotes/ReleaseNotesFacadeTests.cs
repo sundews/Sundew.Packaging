@@ -10,6 +10,7 @@ namespace Sundew.Packaging.Tool.Development.Tests.ReleaseNotes;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using AwesomeAssertions;
 using global::NuGet.Versioning;
@@ -188,6 +189,46 @@ public class ReleaseNotesFacadeTests
 
         result.Should().Be(ReleaseNotesFacade.ErrorExitCode);
         this.messages.Should().Contain(x => x.Contains(expectedMessagePart));
+    }
+
+    [TestCase(null, null, "refs/versioneer/pending/")]
+    [TestCase(null, "refs/project/", "refs/project/")]
+    [TestCase("refs/option/", "refs/project/", "refs/option/")]
+    public void WriteReleaseNotes_When_NoVersionIsGiven_Then_TheMarkerPrefixOfTheOptionOrTheProjectShouldBeUsed(string? markerPrefix, string? projectMarkerPrefix, string expectedMarkerPrefix)
+    {
+        this.projectPackageInfoProvider.Setup(x => x.GetPackageInfo(ProjectFile, null)).Returns(new ProjectPackageInfo("Package", "18.0.0", ReleaseMarkerPrefix: projectMarkerPrefix));
+
+        var result = this.testee.WriteReleaseNotes(new ReleaseNotesVerb(ProjectFile, tagFormat: "v.{Version}", trailer: "Release-Note", markerPrefix: markerPrefix));
+
+        result.Should().Be(0);
+        this.gitReleaseHistoryProvider.Verify(x => x.Get(It.IsAny<string>(), It.Is<ReleaseTagFormat>(f => f.MarkerPrefix == expectedMarkerPrefix), "Release-Note", null));
+    }
+
+    [TestCase(null, ReleaseNotesFacade.ErrorExitCode)]
+    [TestCase("18.1.0", 0)]
+    public void WriteReleaseNotes_When_TheMarkerPrefixIsInvalid_Then_ItShouldOnlyBeAnErrorWithoutAVersion(string? version, int expectedResult)
+    {
+        var result = this.testee.WriteReleaseNotes(new ReleaseNotesVerb(null, @"C:\repo", version: version, markerPrefix: "refs/tags/"));
+
+        result.Should().Be(expectedResult);
+        this.messages.Any(x => x.Contains("marker prefix")).Should().Be(expectedResult != 0);
+    }
+
+    [TestCase(null, "1.4 - Added A\n1.3 - Initial release")]
+    [TestCase("1.3.20", "1.3 - Initial release, Added A")]
+    public void WriteReleaseNotes_When_AMarkerIsInARealRepository_Then_ItShouldOnlyDecideTheLabelWithoutAVersion(string? version, string expectedNotes)
+    {
+        using var repository = GitTestRepository.Create();
+        repository.Commit("One", "Initial release");
+        repository.Tag("v.1.3.10");
+        repository.Commit("Two", "Added A");
+        repository.Mark("v.1.4.0");
+        var testee = new ReleaseNotesFacade(() => this.projectPackageInfoProvider, new GitReleaseHistoryProvider(new GitCommandRunner()), this.fileSystem, this.standardOutput, this.logger);
+
+        var result = testee.WriteReleaseNotes(new ReleaseNotesVerb(null, repository.Directory, version: version));
+
+        result.Should().Be(0);
+        this.standardOutput.ToString().Should().Be(expectedNotes + Environment.NewLine);
     }
 
     [Test]

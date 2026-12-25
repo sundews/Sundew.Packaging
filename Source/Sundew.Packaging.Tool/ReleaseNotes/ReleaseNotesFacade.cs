@@ -85,7 +85,10 @@ public class ReleaseNotesFacade
             }
 
             var tagFormatText = releaseNotesVerb.TagFormat.IsNullOrEmpty() ? projectPackageInfo?.ReleaseTagFormat ?? ReleaseTagFormat.Default : releaseNotesVerb.TagFormat!;
-            if (!ReleaseTagFormat.Create(tagFormatText).TryGet(out var releaseTagFormat, out var formatError))
+
+            // A pending marker is no release, so the markers only decide the label of the pending notes, and only when no version is given.
+            var markerPrefix = version != null ? null : releaseNotesVerb.MarkerPrefix.IsNullOrEmpty() ? projectPackageInfo?.ReleaseMarkerPrefix : releaseNotesVerb.MarkerPrefix;
+            if (!ReleaseTagFormat.Create(tagFormatText, markerPrefix).TryGet(out var releaseTagFormat, out var formatError))
             {
                 return this.Fail(formatError);
             }

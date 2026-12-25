@@ -1,0 +1,1104 @@
+{
+  "formatVersion": 1,
+  "description": "Generated from Sundew.Packaging\u0027s PackageVersioner by Versioneer.Development.SppVectorGenerator. Do not edit by hand. knownVersions are the versions SPP would find on the feed; in Versioneer they are the release tags and pending markers of the package.",
+  "source": "sundews/Sundew.Packaging@2e4902c1ae",
+  "buildDateTime": "2026-11-26T10:20:30Z",
+  "cases": [
+    {
+      "id": "latest-patch/stable/empty-line-uses-base",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.0",
+        "fullVersion": "1.2.0",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/empty-line-keeps-base-patch",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.7",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.7",
+        "fullVersion": "1.2.7",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/increments-latest",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.0",
+          "1.2.1",
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5",
+        "fullVersion": "1.2.5",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/base-patch-ignored-when-line-has-versions",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.7",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/unordered-known-versions",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.9",
+          "1.2.10",
+          "1.2.2"
+        ]
+      },
+      "expected": {
+        "version": "1.2.11",
+        "fullVersion": "1.2.11",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/prereleases-ignored",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3",
+          "1.2.5-u20261101-000000-dev"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/only-prereleases-uses-base",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.0-u20261101-000000-dev"
+        ]
+      },
+      "expected": {
+        "version": "1.2.0",
+        "fullVersion": "1.2.0",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/other-lines-ignored",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.1.9",
+          "1.3.0",
+          "2.2.5"
+        ]
+      },
+      "expected": {
+        "version": "1.2.0",
+        "fullVersion": "1.2.0",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/known-metadata-ignored",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3\u002Babc"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/known-revision-dropped",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/two-part-base",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.1"
+        ]
+      },
+      "expected": {
+        "version": "1.2.2",
+        "fullVersion": "1.2.2",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/stable/major-zero",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "0.1.0",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "0.1.0"
+        ]
+      },
+      "expected": {
+        "version": "0.1.1",
+        "fullVersion": "0.1.1",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/prerelease/empty-line",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.0-u20261126-102030-dev",
+        "fullVersion": "1.2.0-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/prerelease/next-after-latest-stable",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5-u20261126-102030-dev",
+        "fullVersion": "1.2.5-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-patch/prerelease/ignores-prereleases",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.4",
+          "1.2.5-u20261101-000000-dev"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5-u20261126-102030-dev",
+        "fullVersion": "1.2.5-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/empty-line-uses-base",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/first-revision",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.1",
+        "fullVersion": "1.2.3.1",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/increments-latest",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3",
+          "1.2.3.1",
+          "1.2.3.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.5",
+        "fullVersion": "1.2.3.5",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/other-patches-ignored",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.2.9",
+          "1.2.4.1"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/base-revision-ignored-when-line-has-versions",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3.8",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3.2"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.3",
+        "fullVersion": "1.2.3.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/stable/empty-line-keeps-base-revision",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3.8",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3.8",
+        "fullVersion": "1.2.3.8",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "latest-revision/prerelease/next-after-latest-stable",
+      "input": {
+        "mode": "AutomaticLatestRevision",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.3.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.5-u20261126-102030-dev",
+        "fullVersion": "1.2.3.5-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "increment-if-exists/stable/as-is",
+      "input": {
+        "mode": "IncrementPatchIfStableExistForPrerelease",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "increment-if-exists/prerelease/not-existing",
+      "input": {
+        "mode": "IncrementPatchIfStableExistForPrerelease",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.2"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3-u20261126-102030-dev",
+        "fullVersion": "1.2.3-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "increment-if-exists/prerelease/existing",
+      "input": {
+        "mode": "IncrementPatchIfStableExistForPrerelease",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.3"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4-u20261126-102030-dev",
+        "fullVersion": "1.2.4-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "increment-if-exists/prerelease/existing-with-metadata",
+      "input": {
+        "mode": "IncrementPatchIfStableExistForPrerelease",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.3\u002Babc"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4-u20261126-102030-dev",
+        "fullVersion": "1.2.4-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "increment-if-exists/prerelease/only-prerelease-exists",
+      "input": {
+        "mode": "IncrementPatchIfStableExistForPrerelease",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": [
+          "1.2.3-u20261101-000000-dev"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3-u20261126-102030-dev",
+        "fullVersion": "1.2.3-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "always-increment/stable",
+      "input": {
+        "mode": "AlwaysIncrementPatch",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "9.9.9"
+        ]
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "always-increment/prerelease",
+      "input": {
+        "mode": "AlwaysIncrementPatch",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.4-u20261126-102030-dev",
+        "fullVersion": "1.2.4-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "always-increment/stable/revision-dropped",
+      "input": {
+        "mode": "AlwaysIncrementPatch",
+        "baseVersion": "1.2.3.4",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.4",
+        "fullVersion": "1.2.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "no-change/stable",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": [
+          "1.2.3"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "no-change/stable/revision-kept",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3.4",
+        "isStable": true,
+        "stage": "production",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3.4",
+        "fullVersion": "1.2.3.4",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "no-change/prerelease",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3-u20261126-102030-dev",
+        "fullVersion": "1.2.3-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/stage-only",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "ci",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-ci",
+        "fullVersion": "1.0.0-u20261126-102030-ci",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/prefix",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prefix": "pre",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-pre-u20261126-102030-dev",
+        "fullVersion": "1.0.0-pre-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/postfix",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "postfix": "my-feature",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev-my-feature",
+        "fullVersion": "1.0.0-u20261126-102030-dev-my-feature",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/prefix-and-postfix",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prefix": "pre",
+        "postfix": "post",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-pre-u20261126-102030-dev-post",
+        "fullVersion": "1.0.0-pre-u20261126-102030-dev-post",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/postfix-invalid-characters",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "postfix": "feature/my_thing#2",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev-feature-my-thing-2",
+        "fullVersion": "1.0.0-u20261126-102030-dev-feature-my-thing-2",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-default/empty-stage",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030",
+        "fullVersion": "1.0.0-u20261126-102030",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/default-with-postfix",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "u{DateTime}-{Stage}-{Postfix}",
+        "postfix": "my-feature",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev-my-feature",
+        "fullVersion": "1.0.0-u20261126-102030-dev-my-feature",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/default-empty-postfix-trimmed",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "u{DateTime}-{Stage}-{Postfix}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev",
+        "fullVersion": "1.0.0-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/stage-only",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "integration",
+        "prereleaseFormat": "u{DateTime}-{Stage}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-integration",
+        "fullVersion": "1.0.0-u20261126-102030-integration",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/prefix",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Prefix}-u{DateTime}-{Stage}",
+        "prefix": "pre",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-pre-u20261126-102030-dev",
+        "fullVersion": "1.0.0-pre-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/empty-prefix-trimmed",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Prefix}-u{DateTime}-{Stage}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev",
+        "fullVersion": "1.0.0-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/dots-collapsed",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Stage}..{Postfix}.x",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-dev.x",
+        "fullVersion": "1.0.0-dev.x",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/datetime-value-format",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Stage}.{DateTimeValue:yyyyMMddHHmm}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-dev.202611261020",
+        "fullVersion": "1.0.0-dev.202611261020",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/metadata",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Stage}-{Metadata}",
+        "metadata": "a1b2c3",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-dev-a1b2c3",
+        "fullVersion": "1.0.0-dev-a1b2c3\u002Ba1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/parameter",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "{Stage}-{Parameter}",
+        "parameter": "p42",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-dev-p42",
+        "fullVersion": "1.0.0-dev-p42",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/postfix-not-sanitized",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.0.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "u{DateTime}-{Stage}-{Postfix}",
+        "postfix": "feature/my_thing",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.0.0-u20261126-102030-dev-feature/my_thing",
+        "fullVersion": "1.0.0-u20261126-102030-dev-feature/my_thing",
+        "isValidNuGetVersion": false
+      }
+    },
+    {
+      "id": "prerelease-format/with-latest-patch",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": false,
+        "stage": "dev",
+        "prereleaseFormat": "u{DateTime}-{Stage}-{Postfix}",
+        "postfix": "x",
+        "knownVersions": [
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5-u20261126-102030-dev-x",
+        "fullVersion": "1.2.5-u20261126-102030-dev-x",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "prerelease-format/ignored-for-stable",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "prereleaseFormat": "u{DateTime}-{Stage}-{Postfix}",
+        "postfix": "x",
+        "knownVersions": [
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5",
+        "fullVersion": "1.2.5",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/stable",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": true,
+        "stage": "production",
+        "metadata": "a1b2c3",
+        "knownVersions": [
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5",
+        "fullVersion": "1.2.5\u002Ba1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/prerelease",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.0",
+        "isStable": false,
+        "stage": "dev",
+        "metadata": "a1b2c3",
+        "knownVersions": [
+          "1.2.4"
+        ]
+      },
+      "expected": {
+        "version": "1.2.5-u20261126-102030-dev",
+        "fullVersion": "1.2.5-u20261126-102030-dev\u002Ba1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/base-metadata-wins",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3\u002BfromBase",
+        "isStable": true,
+        "stage": "production",
+        "metadata": "a1b2c3",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3\u002BfromBase",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/format-stage-and-metadata",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "metadata": "a1b2c3",
+        "metadataFormat": "{Stage}.{Metadata}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3\u002Bproduction.a1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/format-datetime",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "metadata": "a1b2c3",
+        "metadataFormat": "{DateTime}.{Metadata}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3\u002B20261126-102030.a1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/format-empty-metadata-trimmed",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "metadataFormat": "{Metadata}-{Stage}",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3\u002Bproduction",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "metadata/format-parameter",
+      "input": {
+        "mode": "NoChange",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "metadata": "a1b2c3",
+        "metadataFormat": "{Parameter}.{Metadata}",
+        "parameter": "p42",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3-u20261126-102030-dev",
+        "fullVersion": "1.2.3-u20261126-102030-dev\u002Bp42.a1b2c3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "force-version/literal",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "4.5.6",
+        "isStable": true,
+        "stage": "production",
+        "forceVersion": "1.2.3",
+        "knownVersions": [
+          "4.5.9"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3",
+        "fullVersion": "1.2.3",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "force-version/literal-prerelease",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "4.5.6",
+        "isStable": true,
+        "stage": "production",
+        "forceVersion": "1.2.3-pre",
+        "knownVersions": []
+      },
+      "expected": {
+        "version": "1.2.3-pre",
+        "fullVersion": "1.2.3-pre",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "force-version/format",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "4.5.6",
+        "isStable": false,
+        "stage": "dev",
+        "forceVersion": "{Major}.{Minor}.99",
+        "knownVersions": [
+          "4.5.9"
+        ]
+      },
+      "expected": {
+        "version": "4.5.99",
+        "fullVersion": "4.5.99",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "force-version/invalid-falls-through",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "4.5.6",
+        "isStable": true,
+        "stage": "production",
+        "forceVersion": "not-a-version",
+        "knownVersions": [
+          "4.5.9"
+        ]
+      },
+      "expected": {
+        "version": "4.5.10",
+        "fullVersion": "4.5.10",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "version-format/stable",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "versionFormat": "{Major}.{Minor}.{Patch}.42",
+        "knownVersions": [
+          "1.2.9"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.42",
+        "fullVersion": "1.2.3.42",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "version-format/prerelease",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.3",
+        "isStable": false,
+        "stage": "dev",
+        "versionFormat": "{Major}.{Minor}.{Patch}.42",
+        "knownVersions": [
+          "1.2.9"
+        ]
+      },
+      "expected": {
+        "version": "1.2.3.42-u20261126-102030-dev",
+        "fullVersion": "1.2.3.42-u20261126-102030-dev",
+        "isValidNuGetVersion": true
+      }
+    },
+    {
+      "id": "version-format/invalid-falls-through",
+      "input": {
+        "mode": "AutomaticLatestPatch",
+        "baseVersion": "1.2.3",
+        "isStable": true,
+        "stage": "production",
+        "versionFormat": "x{Major}",
+        "knownVersions": [
+          "1.2.9"
+        ]
+      },
+      "expected": {
+        "version": "1.2.10",
+        "fullVersion": "1.2.10",
+        "isValidNuGetVersion": true
+      }
+    }
+  ]
+}

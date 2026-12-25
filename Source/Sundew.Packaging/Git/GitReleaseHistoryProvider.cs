@@ -47,7 +47,7 @@ public sealed class GitReleaseHistoryProvider : IGitReleaseHistoryProvider
             return R.Error($"The repository of {directory} is a shallow clone: the release tags and release notes need the full history and the tags (e.g. fetch-depth: 0 or git fetch --unshallow --tags).");
         }
 
-        var key = cacheFilePath != null ? GitReleaseFingerprint.Compute(gitRepository, releaseTagFormat.Format, trailer) : null;
+        var key = cacheFilePath != null ? GitReleaseFingerprint.Compute(gitRepository, releaseTagFormat.Format, releaseTagFormat.MarkerPrefix, trailer) : null;
         if (key != null && GitReleaseHistoryCache.TryRead(cacheFilePath!, key, out var cachedGitReleaseHistory))
         {
             return R.Success(cachedGitReleaseHistory);

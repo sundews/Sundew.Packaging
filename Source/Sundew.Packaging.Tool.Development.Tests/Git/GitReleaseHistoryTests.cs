@@ -70,4 +70,27 @@ public class GitReleaseHistoryTests
         result.Should().BeEmpty();
         testee.HasNotes.Should().BeFalse();
     }
+
+    [TestCase(false, false, false, "1.3.30")]
+    [TestCase(true, false, false, "1.3.30")]
+    [TestCase(false, true, false, null)]
+    [TestCase(false, false, true, null)]
+    public void GetDivergedRelease_When_AnyReleaseFromTheBoundaryOnContainsHead_Then_ItShouldBeAStaleRunAndNoHotfix(bool roomContainsHead, bool boundaryContainsHead, bool highestContainsHead, string? expectedVersion)
+    {
+        var testee = new GitReleaseHistory(
+            NuGetVersion.Parse("1.3.10"),
+            Array.Empty<string>(),
+            Array.Empty<ReleaseNotesLine>(),
+            new[]
+            {
+                new UnmergedRelease(NuGetVersion.Parse("1.3.11"), "a", roomContainsHead),
+                new UnmergedRelease(NuGetVersion.Parse("1.3.20"), "b", boundaryContainsHead),
+                new UnmergedRelease(NuGetVersion.Parse("1.3.30"), "c", highestContainsHead),
+            });
+
+        var result = testee.GetDivergedRelease(10);
+
+        result?.Version.ToNormalizedString().Should().Be(expectedVersion);
+        (result == null).Should().Be(expectedVersion == null);
+    }
 }

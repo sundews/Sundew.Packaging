@@ -21,10 +21,12 @@ using global::NuGet.Versioning;
 /// </summary>
 public static class GitReleaseHistoryCache
 {
-    private const string Header = "spp-release-history 2";
+    private const string Header = "spp-release-history 3";
     private const string KeyPrefix = "key=";
     private const string BasePrefix = "base=";
     private const string UnmergedPrefix = "unmerged";
+    private const string TakenPrefix = "taken";
+    private const string ReservedPrefix = "reserved";
     private const string PendingPrefix = "pending";
     private const string LinePrefix = "line=";
     private const char Separator = '\u001f';
@@ -48,12 +50,14 @@ public static class GitReleaseHistoryCache
             }
 
             var lines = File.ReadAllLines(filePath, Utf8);
-            if (lines.Length < 5
+            if (lines.Length < 7
                 || lines[0] != Header
                 || lines[1] != KeyPrefix + key
                 || !lines[2].StartsWith(BasePrefix, StringComparison.Ordinal)
                 || !lines[3].StartsWith(UnmergedPrefix, StringComparison.Ordinal)
-                || !lines[4].StartsWith(PendingPrefix, StringComparison.Ordinal))
+                || !lines[4].StartsWith(TakenPrefix, StringComparison.Ordinal)
+                || !lines[5].StartsWith(ReservedPrefix, StringComparison.Ordinal)
+                || !lines[6].StartsWith(PendingPrefix, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -77,9 +81,14 @@ public static class GitReleaseHistoryCache
                 unmergedReleases.Add(new UnmergedRelease(unmergedVersion, parts[1], parts[2] == "1"));
             }
 
-            var pendingNotes = GetNotes(lines[4], PendingPrefix.Length);
+            if (!TryGetVersions(lines[4], TakenPrefix.Length, out var takenVersions) || !TryGetVersions(lines[5], ReservedPrefix.Length, out var reservedVersions))
+            {
+                return false;
+            }
+
+            var pendingNotes = GetNotes(lines[6], PendingPrefix.Length);
             var releasedLines = new List<ReleaseNotesLine>();
-            for (var index = 5; index < lines.Length; index++)
+            for (var index = 7; index < lines.Length; index++)
             {
                 var line = lines[index];
                 if (line.Length == 0)
@@ -105,7 +114,7 @@ public static class GitReleaseHistoryCache
                 releasedLines.Add(new ReleaseNotesLine(major, minor, separatorIndex < 0 ? Array.Empty<string>() : GetNotes(line, separatorIndex)));
             }
 
-            gitReleaseHistory = new GitReleaseHistory(baseVersion, pendingNotes, releasedLines, unmergedReleases);
+            gitReleaseHistory = new GitReleaseHistory(baseVersion, pendingNotes, releasedLines, unmergedReleases, takenVersions, reservedVersions);
             return true;
         }
         catch (IOException)
@@ -133,6 +142,12 @@ public static class GitReleaseHistoryCache
         stringBuilder.Append(BasePrefix).Append(gitReleaseHistory.BaseVersion?.ToNormalizedString() ?? string.Empty).Append('\n');
         stringBuilder.Append(UnmergedPrefix);
         AppendNotes(stringBuilder, gitReleaseHistory.UnmergedReleases.Select(x => $"{x.Version.ToFullString()} {x.Commit} {(x.ContainsHead ? "1" : "0")}"));
+        stringBuilder.Append('\n');
+        stringBuilder.Append(TakenPrefix);
+        AppendNotes(stringBuilder, gitReleaseHistory.TakenVersions.Select(x => x.ToFullString()));
+        stringBuilder.Append('\n');
+        stringBuilder.Append(ReservedPrefix);
+        AppendNotes(stringBuilder, gitReleaseHistory.ReservedVersions.Select(x => x.ToFullString()));
         stringBuilder.Append('\n');
         stringBuilder.Append(PendingPrefix);
         AppendNotes(stringBuilder, gitReleaseHistory.PendingNotes);
@@ -183,6 +198,23 @@ public static class GitReleaseHistoryCache
     private static IReadOnlyList<string> GetNotes(string line, int startIndex)
     {
         return line.Length <= startIndex ? Array.Empty<string>() : line.Substring(startIndex + 1).Split(Separator).ToList();
+    }
+
+    private static bool TryGetVersions(string line, int startIndex, out IReadOnlyList<NuGetVersion> versions)
+    {
+        var parsedVersions = new List<NuGetVersion>();
+        versions = parsedVersions;
+        foreach (var versionText in GetNotes(line, startIndex))
+        {
+            if (!NuGetVersion.TryParse(versionText, out var version))
+            {
+                return false;
+            }
+
+            parsedVersions.Add(version);
+        }
+
+        return true;
     }
 
     private static void TryDelete(string filePath)

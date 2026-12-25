@@ -46,6 +46,75 @@ public class ReleaseTagFormatTests
         result.Error.Should().NotBeNullOrEmpty();
     }
 
+    [TestCase(null, "refs/versioneer/pending/")]
+    [TestCase("  ", "refs/versioneer/pending/")]
+    [TestCase(" refs/release/pending/ ", "refs/release/pending/")]
+    [TestCase("refs/tags-pending/", "refs/tags-pending/")]
+    public void Create_When_MarkerPrefixIsValid_Then_MarkerPrefixAndGlobShouldBeExpected(string? markerPrefix, string expectedMarkerPrefix)
+    {
+        var result = ReleaseTagFormat.Create("Unit/v.{Version}-final", markerPrefix);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.MarkerPrefix.Should().Be(expectedMarkerPrefix);
+        result.Value.MarkerGlob.Should().Be(expectedMarkerPrefix + "Unit/v.*-final");
+    }
+
+    [TestCase("/")]
+    [TestCase("refs/")]
+    [TestCase("refs/pending")]
+    [TestCase("versioneer/pending/")]
+    [TestCase("refs/tags/")]
+    [TestCase("refs/tags/pending/")]
+    [TestCase("refs/heads/pending/")]
+    [TestCase("refs/remotes/pending/")]
+    [TestCase("refs/worktree/pending/")]
+    [TestCase("refs/bisect/pending/")]
+    [TestCase("refs/rewritten/pending/")]
+    [TestCase("refs/pend ing/")]
+    [TestCase("refs/pending*/")]
+    [TestCase("refs/../pending/")]
+    [TestCase("refs//pending/")]
+    [TestCase("refs/.pending/")]
+    [TestCase("refs/pending@{0}/")]
+    [TestCase("refs/pending~/")]
+    [TestCase("refs/pending^/")]
+    [TestCase("refs/pending:x/")]
+    [TestCase("refs/pending\\/")]
+    public void Create_When_MarkerPrefixIsInvalid_Then_ResultShouldBeAnErrorWithThePrefix(string markerPrefix)
+    {
+        var result = ReleaseTagFormat.Create("v.{Version}", markerPrefix);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Should().Contain("marker prefix").And.EndWith(markerPrefix);
+        ReleaseTagFormat.TryParseMarkerPrefix(markerPrefix, out _).Should().BeFalse();
+    }
+
+    [TestCase("v.{Version}", "refs/versioneer/pending/v.1.3.20", "1.3.20")]
+    [TestCase("v.{Version}", "refs/versioneer/pending/v.1.3.20-beta", "1.3.20-beta")]
+    [TestCase("Unit/v.{Version}-final", "refs/versioneer/pending/Unit/v.1.3.20-final", "1.3.20")]
+    [TestCase("v.{Version}", "refs/versioneer/pending/Unit/v.1.3.20", null)]
+    [TestCase("Unit/v.{Version}", "refs/versioneer/pending/v.1.3.20", null)]
+    [TestCase("v.{Version}", "refs/versioneer/pending/v.next", null)]
+    [TestCase("v.{Version}", "refs/tags/v.1.3.20", null)]
+    [TestCase("v.{Version}", "v.1.3.20", null)]
+    public void TryParseMarkerVersion_Then_OnlyAMarkerOfTheFormatShouldHaveAVersion(string format, string refName, string? expectedVersion)
+    {
+        var testee = ReleaseTagFormat.Create(format).Value!;
+
+        var result = testee.TryParseMarkerVersion(refName, out var version);
+
+        result.Should().Be(expectedVersion != null);
+        version?.ToNormalizedString().Should().Be(expectedVersion);
+    }
+
+    [Test]
+    public void GetMarkerRef_Then_ResultShouldBeThePrefixAndTheTagName()
+    {
+        var testee = ReleaseTagFormat.Create("Unit/v.{Version}", "refs/pending/").Value!;
+
+        testee.GetMarkerRef(NuGetVersion.Parse("18.1")).Should().Be("refs/pending/Unit/v.18.1.0");
+    }
+
     [TestCase("v.{Version}", "v.18.0.5", "18.0.5")]
     [TestCase("v.{Version}", "v.18.0.5.2", "18.0.5.2")]
     [TestCase("v.{Version}", "v.19.0.0-beta1", "19.0.0-beta1")]

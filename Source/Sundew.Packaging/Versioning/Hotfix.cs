@@ -182,7 +182,7 @@ public static class Hotfix
             // A detected hotfix that leaves the line is either main taken for a hotfix or a hotfix branch that changed more than a patch, which git cannot tell apart.
             // A prerelease is only a preview, so it versions as an ordinary version of the new line; a stable release is refused, so that a person decides.
             return isStableRelease
-                ? R.Error($"The build is detected as a hotfix of {baseVersion}: {divergedRelease.Version} is released from a commit that HEAD has diverged from. A hotfix can only be a patch, but {newLineReason}. " +
+                ? R.Error($"The build is detected as a hotfix of {baseVersion}: {divergedRelease.Version} {GetReleasedText(releaseHistory, divergedRelease)} a commit that HEAD has diverged from. A hotfix can only be a patch, but {newLineReason}. " +
                           $"If this build is main, set {hotfixSettingName} to false to release an ordinary version of the new line; if it is a hotfix branch, keep its change to a patch.")
                 : R.Success(false);
         }
@@ -200,7 +200,7 @@ public static class Hotfix
 
         if (baseVersion == null)
         {
-            return R.Error($"A hotfix needs a base, the release it fixes: a stable release tag merged into HEAD (SppReleaseTagFormat or --tag-format) or --base ({reason}).");
+            return R.Error($"A hotfix needs a base, the release it fixes: a stable release tag or pending marker merged into HEAD (SppReleaseTagFormat or --tag-format) or --base ({reason}).");
         }
 
         if (baseVersion.IsPrerelease)
@@ -232,7 +232,7 @@ public static class Hotfix
     {
         var divergedRelease = releaseHistory?.GetDivergedRelease(patchStep);
         var description = $"Hotfix of {baseVersion} (patch step {patchStep}, room {GetRoomText(baseVersion, patchStep)})";
-        return divergedRelease != null ? $"{description}: {divergedRelease.Version} is released from a commit that HEAD has diverged from" : description;
+        return divergedRelease != null ? $"{description}: {divergedRelease.Version} {GetReleasedText(releaseHistory, divergedRelease)} a commit that HEAD has diverged from" : description;
     }
 
     /// <summary>
@@ -247,6 +247,11 @@ public static class Hotfix
         return boundary - baseVersion.Patch <= 1
             ? "empty"
             : $"{baseVersion.Major}.{baseVersion.Minor}.{baseVersion.Patch + 1} to {baseVersion.Major}.{baseVersion.Minor}.{boundary - 1}";
+    }
+
+    private static string GetReleasedText(GitReleaseHistory? releaseHistory, UnmergedRelease release)
+    {
+        return releaseHistory?.IsReserved(release.Version) == true ? "is reserved by a pending marker for" : "is released from";
     }
 
     private static bool IsOnNewerLine(NuGetVersion version, NuGetVersion baseVersion)

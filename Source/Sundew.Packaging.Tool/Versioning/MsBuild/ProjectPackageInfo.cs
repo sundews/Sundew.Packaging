@@ -16,4 +16,5 @@ namespace Sundew.Packaging.Tool.Versioning.MsBuild;
 /// <param name="ReleaseNoteTrailer">The release note trailer of the project (the SppReleaseNoteTrailer property), or <c>null</c>.</param>
 /// <param name="PatchStep">The patch step of the project (the SppPatchStep property), or <c>null</c>.</param>
 /// <param name="Hotfix">The hotfix setting of the project (the SppHotfix property), or <c>null</c>.</param>
-public record ProjectPackageInfo(string PackageId, string PackageVersion, string? ReleaseTagFormat = null, string? ReleaseNoteTrailer = null, string? PatchStep = null, string? Hotfix = null);
+/// <param name="ReleaseMarkerPrefix">The prefix of the pending markers of the project (the SppReleaseMarkerPrefix property), or <c>null</c>.</param>
+public record ProjectPackageInfo(string PackageId, string PackageVersion, string? ReleaseTagFormat = null, string? ReleaseNoteTrailer = null, string? PatchStep = null, string? Hotfix = null, string? ReleaseMarkerPrefix = null);

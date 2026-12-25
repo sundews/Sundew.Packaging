@@ -89,6 +89,22 @@ public sealed class GitTestRepository : IDisposable
         this.Git(arguments.ToArray());
     }
 
+    public void Mark(string tagName, string? target = null, bool isAnnotated = true, string prefix = ReleaseTagFormat.DefaultMarkerPrefix)
+    {
+        target ??= "HEAD";
+        if (!isAnnotated)
+        {
+            this.Git("update-ref", prefix + tagName, target);
+            return;
+        }
+
+        // vnr points a marker at a tag object. git only makes one together with a tag, so the tag is removed again.
+        const string temporaryTagName = "temporary-marker";
+        this.Tag(temporaryTagName, target);
+        this.Git("update-ref", prefix + tagName, "refs/tags/" + temporaryTagName);
+        this.Git("tag", "-d", temporaryTagName);
+    }
+
     public void Dispose()
     {
         try

@@ -9,6 +9,7 @@ namespace Sundew.Packaging.Tool.Versioning;
 
 using System.Collections.Generic;
 using Sundew.CommandLine;
+using Sundew.Packaging.Git;
 using Sundew.Packaging.Versioning;
 
 /// <summary>
@@ -49,6 +50,7 @@ public class VersionVerb : IVerb
     /// <param name="tagFormat">The release tag format.</param>
     /// <param name="patchStep">The patch step.</param>
     /// <param name="hotfix">The hotfix setting.</param>
+    /// <param name="markerPrefix">The prefix of the pending markers.</param>
     public VersionVerb(
         string projectFile,
         string stageFilePath,
@@ -68,7 +70,8 @@ public class VersionVerb : IVerb
         string? fileEncoding = null,
         string? tagFormat = null,
         string? patchStep = null,
-        string? hotfix = null)
+        string? hotfix = null,
+        string? markerPrefix = null)
     {
         this.ProjectFile = projectFile;
         this.StageFilePath = stageFilePath;
@@ -86,6 +89,7 @@ public class VersionVerb : IVerb
         this.TagFormat = tagFormat;
         this.PatchStep = patchStep;
         this.Hotfix = hotfix;
+        this.MarkerPrefix = markerPrefix;
         this.output = new OutputOptions(outputFormats, outputFilePath, fileEncoding);
     }
 
@@ -133,6 +137,11 @@ public class VersionVerb : IVerb
     /// Gets the release tag format (e.g. v.{Version}), used to find the base when <see cref="Base"/> is empty.
     /// </summary>
     public string? TagFormat { get; private set; }
+
+    /// <summary>
+    /// Gets the prefix of the pending markers (e.g. refs/versioneer/pending/), used with the release tag format instead of the SppReleaseMarkerPrefix property of the project when not empty.
+    /// </summary>
+    public string? MarkerPrefix { get; private set; }
 
     /// <summary>
     /// Gets the patch step of AutomaticLatestPatch (1, 10 or 100), used instead of the SppPatchStep property of the project when not empty.
@@ -214,8 +223,9 @@ public class VersionVerb : IVerb
         argumentsBuilder.AddRequired("pf", "project-file", () => this.ProjectFile, s => this.ProjectFile = s, "The project file");
         argumentsBuilder.AddRequired("sf", "stage-file", () => this.StageFilePath, s => this.StageFilePath = s, "The stage file written by the stage verb", true);
         argumentsBuilder.AddOptional("b", "bump", () => this.Bump, s => this.Bump = s, "The bump: none, patch, minor or major (e.g. from sva --projects); empty is none", defaultValueText: "none");
-        argumentsBuilder.AddOptional(null, "base", () => this.Base, s => this.Base = s, "The last release the bump applies to (e.g. 18.0.3); empty: the highest tag (--tag-format), else none");
+        argumentsBuilder.AddOptional(null, "base", () => this.Base, s => this.Base = s, "The last release the bump applies to (e.g. 18.0.3); empty: the highest tag or marker, else none");
         argumentsBuilder.AddOptional(null, "tag-format", () => this.TagFormat, s => this.TagFormat = s, "The release tag format (e.g. v.{Version}), which gives the base when --base is empty", defaultValueText: "The SppReleaseTagFormat property of the project");
+        argumentsBuilder.AddOptional(null, "marker-prefix", () => this.MarkerPrefix, s => this.MarkerPrefix = s, "The prefix of Versioneer's pending markers, whose versions count as taken like those of the tags", defaultValueText: "The SppReleaseMarkerPrefix property of the project, else " + ReleaseTagFormat.DefaultMarkerPrefix);
         argumentsBuilder.AddOptional(null, "patch-step", () => this.PatchStep, s => this.PatchStep = s, "The patch step of automatic-latest-patch: 1, 10 or 100 (10 gives 1.3.0, 1.3.10, 1.3.20)", defaultValueText: "The SppPatchStep property of the project, else 1");
         argumentsBuilder.AddOptional(null, "hotfix", () => this.Hotfix, s => this.Hotfix = s, "true: a hotfix of the base, false: an ordinary version, auto: detect; empty: detect on a hotfix branch", defaultValueText: "The SppHotfix property of the project, else empty");
         argumentsBuilder.AddOptional(null, "prerelease-format", () => this.PrereleaseFormat, s => this.PrereleaseFormat = s, "The prerelease format.", defaultValueText: "[Prefix-]u{DateTime}-{Stage}[-Postfix]");

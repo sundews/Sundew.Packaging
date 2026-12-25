@@ -9,7 +9,6 @@ namespace Sundew.Packaging.Tool.Versioning;
 
 using System;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using global::NuGet.Versioning;
 using Sundew.Base.Text;
@@ -52,7 +51,7 @@ public class VersionFacade
     /// <param name="fileSystem">The file system.</param>
     /// <param name="packageVersionLogger">The package version logger.</param>
     /// <param name="stageBuildLogger">The stage build logger.</param>
-    /// <param name="gitReleaseHistoryProvider">The git release history provider, which finds the base in the release tags.</param>
+    /// <param name="gitReleaseHistoryProvider">The git release history provider, which finds the base and the taken versions in the release tags and the pending markers.</param>
     public VersionFacade(
         IProjectPackageInfoProvider projectPackageInfoProvider,
         IPackageVersioner packageVersioner,
@@ -130,12 +129,18 @@ public class VersionFacade
                 return this.Fail(hotfixSettingsError);
             }
 
-            string? baseTag = null;
-            GitReleaseHistory? baseReleaseHistory = null;
+            var markerPrefixText = versionVerb.MarkerPrefix.IsNullOrEmpty() ? packageInfo.ReleaseMarkerPrefix : versionVerb.MarkerPrefix;
+            if (!ReleaseTagFormat.TryParseMarkerPrefix(markerPrefixText, out var markerPrefix))
+            {
+                return this.Fail($"The marker prefix must be {ReleaseTagFormat.ValidMarkerPrefixText}: {markerPrefixText}");
+            }
+
+            string? baseSource = null;
+            GitReleaseHistory? releaseHistory = null;
             var tagFormatText = versionVerb.TagFormat.IsNullOrEmpty() ? packageInfo.ReleaseTagFormat : versionVerb.TagFormat;
             if (baseVersion == null && !tagFormatText.IsNullOrEmpty())
             {
-                if (!ReleaseTagFormat.Create(tagFormatText).TryGet(out var releaseTagFormat, out var formatError))
+                if (!ReleaseTagFormat.Create(tagFormatText, markerPrefix).TryGet(out var releaseTagFormat, out var formatError))
                 {
                     return this.Fail(formatError);
                 }
@@ -143,17 +148,21 @@ public class VersionFacade
                 var result = this.gitReleaseHistoryProvider.Get(Path.GetDirectoryName(Path.GetFullPath(versionVerb.ProjectFile))!, releaseTagFormat, GitReleaseHistoryReader.DefaultTrailer, null);
                 if (!result.TryGet(out var gitReleaseHistory, out var gitError))
                 {
-                    this.stageBuildLogger.ReportMessage($"No base from the release tags ({releaseTagFormat.Glob}): {gitError}");
-                }
-                else if (gitReleaseHistory.BaseVersion == null)
-                {
-                    this.stageBuildLogger.ReportMessage($"No stable release tag matching {releaseTagFormat.Glob} is merged into HEAD.");
+                    this.stageBuildLogger.ReportMessage($"No base from the release tags ({releaseTagFormat.Glob}) and the pending markers ({releaseTagFormat.MarkerGlob}): {gitError}");
                 }
                 else
                 {
+                    // Without a base, the versions of the tags and markers on other histories are still taken.
+                    releaseHistory = gitReleaseHistory;
                     baseVersion = gitReleaseHistory.BaseVersion;
-                    baseTag = releaseTagFormat.GetTagName(baseVersion);
-                    baseReleaseHistory = gitReleaseHistory;
+                    if (baseVersion == null)
+                    {
+                        this.stageBuildLogger.ReportMessage($"No stable release tag matching {releaseTagFormat.Glob} or pending marker matching {releaseTagFormat.MarkerGlob} is merged into HEAD.");
+                    }
+                    else
+                    {
+                        baseSource = gitReleaseHistory.IsReserved(baseVersion) ? $"marker {releaseTagFormat.GetMarkerRef(baseVersion)}" : $"tag {releaseTagFormat.GetTagName(baseVersion)}";
+                    }
                 }
             }
 
@@ -172,7 +181,7 @@ public class VersionFacade
                     this.stageBuildLogger.ReportMessage(hotfixModeDescription);
                 }
 
-                var hotfixResult = Hotfix.Decide(hotfixMode, selectedStage.IsHotfixBranch, patchStep, versionVerb.VersioningMode, versionVerb.VersionFormat, projectVersion, baseVersion, bump, selectedStage.IsStableRelease, baseReleaseHistory, "--hotfix", "--patch-step");
+                var hotfixResult = Hotfix.Decide(hotfixMode, selectedStage.IsHotfixBranch, patchStep, versionVerb.VersioningMode, versionVerb.VersionFormat, projectVersion, baseVersion, bump, selectedStage.IsStableRelease, releaseHistory, "--hotfix", "--patch-step");
                 if (!hotfixResult.TryGet(out isHotfix, out var hotfixError))
                 {
                     return this.Fail(hotfixError);
@@ -181,7 +190,7 @@ public class VersionFacade
 
             if (isHotfix && baseVersion != null)
             {
-                this.stageBuildLogger.ReportMessage(Hotfix.GetDescription(baseVersion, patchStep, baseReleaseHistory));
+                this.stageBuildLogger.ReportMessage(Hotfix.GetDescription(baseVersion, patchStep, releaseHistory));
             }
 
             var workingDirectory = Path.GetFullPath(WorkingDirectorySelector.GetWorkingDirectory(versionVerb.WorkingDirectory ?? Path.GetDirectoryName(Path.GetFullPath(versionVerb.ProjectFile)), this.fileSystem));
@@ -203,7 +212,8 @@ public class VersionFacade
                 baseVersion,
                 patchStep,
                 isHotfix,
-                baseReleaseHistory?.UnmergedReleases.Select(x => x.Version).ToList());
+                releaseHistory?.TakenVersions,
+                releaseHistory?.ReservedVersions);
 
             var publishInfo = new PublishInfo(
                 selectedStage.StageName,
@@ -222,7 +232,7 @@ public class VersionFacade
             var bumpText = bump.ToString().ToLowerInvariant();
             var baseText = baseVersion?.ToNormalizedString() ?? string.Empty;
             var hotfixOutput = isHotfix ? "true" : "false";
-            this.stageBuildLogger.ReportMessage($"Version: {version.ToFullString()} ({selectedStage.StageName}, bump: {bumpText}, base: {(baseText.IsNullOrEmpty() ? "none" : baseText)}{(baseTag == null ? string.Empty : $" from tag {baseTag}")}{(isHotfix ? ", hotfix" : string.Empty)})");
+            this.stageBuildLogger.ReportMessage($"Version: {version.ToFullString()} ({selectedStage.StageName}, bump: {bumpText}, base: {(baseText.IsNullOrEmpty() ? "none" : baseText)}{(baseSource == null ? string.Empty : $" from {baseSource}")}{(isHotfix ? ", hotfix" : string.Empty)})");
             this.packageVersionLogger.Log(
                 versionVerb.OutputFormats,
                 packageInfo.PackageId,

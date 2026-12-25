@@ -26,6 +26,7 @@ public class ProjectPackageInfoProvider : IProjectPackageInfoProvider
     private const string SppReleaseNoteTrailer = "SppReleaseNoteTrailer";
     private const string SppPatchStep = "SppPatchStep";
     private const string SppHotfix = "SppHotfix";
+    private const string SppReleaseMarkerPrefix = "SppReleaseMarkerPrefix";
     private const string Version100 = "1.0.0";
     private readonly ILogger logger;
 
@@ -62,12 +63,14 @@ public class ProjectPackageInfoProvider : IProjectPackageInfoProvider
         var releaseNoteTrailer = project.Properties.Where(p => p.Name == SppReleaseNoteTrailer).FirstOrDefault()?.EvaluatedValue;
         var patchStep = project.Properties.Where(p => p.Name == SppPatchStep).FirstOrDefault()?.EvaluatedValue;
         var hotfix = project.Properties.Where(p => p.Name == SppHotfix).FirstOrDefault()?.EvaluatedValue;
+        var releaseMarkerPrefix = project.Properties.Where(p => p.Name == SppReleaseMarkerPrefix).FirstOrDefault()?.EvaluatedValue;
         return new ProjectPackageInfo(
             packageId,
             packageVersion,
             string.IsNullOrWhiteSpace(releaseTagFormat) ? null : releaseTagFormat,
             string.IsNullOrWhiteSpace(releaseNoteTrailer) ? null : releaseNoteTrailer!.Trim(),
             string.IsNullOrWhiteSpace(patchStep) ? null : patchStep!.Trim(),
-            string.IsNullOrWhiteSpace(hotfix) ? null : hotfix!.Trim());
+            string.IsNullOrWhiteSpace(hotfix) ? null : hotfix!.Trim(),
+            string.IsNullOrWhiteSpace(releaseMarkerPrefix) ? null : releaseMarkerPrefix!.Trim());
     }
 }

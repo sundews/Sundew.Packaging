@@ -197,6 +197,22 @@ public class HotfixTests
     }
 
     [Test]
+    public void Decide_When_AStableReleaseOnANewerLineHasDivergedFromAMarker_Then_TheErrorShouldSayThatItIsReserved()
+    {
+        var result = Hotfix.Decide(HotfixMode.Stage, true, 10, VersioningMode.AutomaticLatestPatch, null, NuGetVersion.Parse("1.4.0"), NuGetVersion.Parse("1.3.10"), VersionBump.None, true, CreateHistory("1.3.10", "1.3.20", false, true), "--hotfix", "--patch-step");
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Should().Contain("detected as a hotfix of 1.3.10: 1.3.20 is reserved by a pending marker for a commit that HEAD has diverged from");
+    }
+
+    [TestCase(false, "Hotfix of 1.3.10 (patch step 10, room 1.3.11 to 1.3.19): 1.3.20 is released from a commit that HEAD has diverged from")]
+    [TestCase(true, "Hotfix of 1.3.10 (patch step 10, room 1.3.11 to 1.3.19): 1.3.20 is reserved by a pending marker for a commit that HEAD has diverged from")]
+    public void GetDescription_Then_ItShouldSayWhetherTheDivergedReleaseIsReleasedOrReserved(bool isReserved, string expectedDescription)
+    {
+        Hotfix.GetDescription(NuGetVersion.Parse("1.3.10"), 10, CreateHistory("1.3.10", "1.3.20", false, isReserved)).Should().Be(expectedDescription);
+    }
+
+    [Test]
     public void Decide_When_ADetectedHotfixMovesToANewerLineButHotfixIsFalse_Then_ItShouldBeAnOrdinaryVersion()
     {
         var result = Hotfix.Decide(HotfixMode.Never, true, 10, VersioningMode.AutomaticLatestPatch, null, NuGetVersion.Parse("1.3.0"), NuGetVersion.Parse("1.3.10"), VersionBump.Minor, true, CreateHistory("1.3.10", "1.3.20", false), "--hotfix", "--patch-step");
@@ -215,11 +231,11 @@ public class HotfixTests
         Hotfix.GetRoomText(NuGetVersion.Parse(baseVersion), patchStep).Should().Be(expectedText);
     }
 
-    private static GitReleaseHistory CreateHistory(string baseVersion, string? unmergedRelease, bool containsHead)
+    private static GitReleaseHistory CreateHistory(string baseVersion, string? unmergedRelease, bool containsHead, bool isReserved = false)
     {
         var unmergedReleases = unmergedRelease == null
             ? Array.Empty<UnmergedRelease>()
             : new[] { new UnmergedRelease(NuGetVersion.Parse(unmergedRelease), "abc", containsHead) };
-        return new GitReleaseHistory(NuGetVersion.Parse(baseVersion), Array.Empty<string>(), Array.Empty<ReleaseNotesLine>(), unmergedReleases.ToList());
+        return new GitReleaseHistory(NuGetVersion.Parse(baseVersion), Array.Empty<string>(), Array.Empty<ReleaseNotesLine>(), unmergedReleases.ToList(), null, isReserved ? unmergedReleases.Select(x => x.Version).ToList() : null);
     }
 }

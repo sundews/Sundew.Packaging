@@ -9,7 +9,6 @@ namespace Sundew.Packaging.Publish;
 
 using System;
 using System.IO;
-using System.Linq;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NuGet.Versioning;
@@ -319,7 +318,7 @@ public class PreparePublishTask : Task
     /// <summary>
     /// Gets or sets whether the version is a hotfix of the release tag base: empty (the default) is as the stage says, a hotfix is detected from the release tags on a hotfix branch
     /// (the <c>Hotfix</c> group of the selected stage's pattern matched) and no other build is a hotfix; <c>auto</c> detects it also off a hotfix branch; <c>true</c> or <c>false</c> decide it.
-    /// A hotfix is the base with the next patch, refused when its room already has a stable version (on the feeds or tagged).
+    /// A hotfix is the base with the next patch, refused when its room already has a stable version (on the feeds, tagged or reserved by a pending marker).
     /// </summary>
     /// <value>
     /// The hotfix.
@@ -327,13 +326,22 @@ public class PreparePublishTask : Task
     public string? Hotfix { get; set; }
 
     /// <summary>
-    /// Gets or sets the release tag format (e.g. v.{Version}). When set, the highest stable release tag merged into HEAD is the base of the version,
-    /// and the release notes can be generated from the release note trailers of the commits.
+    /// Gets or sets the release tag format (e.g. v.{Version}). When set, the highest stable release tag or pending marker merged into HEAD is the base of the version,
+    /// the versions of all release tags and pending markers are taken, and the release notes can be generated from the release note trailers of the commits.
     /// </summary>
     /// <value>
     /// The release tag format.
     /// </value>
     public string? ReleaseTagFormat { get; set; }
+
+    /// <summary>
+    /// Gets or sets the prefix of the pending markers, the git references with which Versioneer reserves a stable version until its release is tagged: empty is refs/versioneer/pending/.
+    /// It is used with <see cref="ReleaseTagFormat"/>. An invalid prefix is an error.
+    /// </summary>
+    /// <value>
+    /// The release marker prefix.
+    /// </value>
+    public string? ReleaseMarkerPrefix { get; set; }
 
     /// <summary>
     /// Gets or sets the name of the trailer that holds a release note in a commit message.
@@ -426,6 +434,12 @@ public class PreparePublishTask : Task
                 return false;
             }
 
+            if (!Git.ReleaseTagFormat.TryParseMarkerPrefix(this.ReleaseMarkerPrefix, out _))
+            {
+                this.logger.LogError($"SPP: SppReleaseMarkerPrefix must be {Git.ReleaseTagFormat.ValidMarkerPrefixText}: {this.ReleaseMarkerPrefix}");
+                return false;
+            }
+
             var releaseHistory = new ReleaseHistory(this);
             if (this.fileSystem.FileExists(publishInfoFilePath) && this.nuGetVersionProvider.Read(versionFilePath, out var version))
             {
@@ -490,7 +504,8 @@ public class PreparePublishTask : Task
                 if (releaseTagBaseVersion != null)
                 {
                     var lineVersion = VersionLine.GetVersion(nuGetVersion, releaseTagBaseVersion, VersionBump.None, versioningMode, patchStep, isHotfix);
-                    this.logger.LogInfo($"SPP: Release tag base: {releaseTagBaseVersion}, version for the versioning mode: {lineVersion}");
+                    var baseSource = gitReleaseHistory!.IsReserved(releaseTagBaseVersion) ? " (pending marker)" : string.Empty;
+                    this.logger.LogInfo($"SPP: Release tag base{baseSource}: {releaseTagBaseVersion}, version for the versioning mode: {lineVersion}");
                     nuGetVersion = lineVersion;
                 }
 
@@ -515,7 +530,8 @@ public class PreparePublishTask : Task
                     releaseTagBaseVersion,
                     patchStep,
                     isHotfix,
-                    gitReleaseHistory?.UnmergedReleases.Select(x => x.Version).ToList());
+                    gitReleaseHistory?.TakenVersions,
+                    gitReleaseHistory?.ReservedVersions);
                 var fullPackageVersion = packageVersion.ToFullString();
                 this.PublishInfo = this.publishInfoProvider.Save(publishInfoFilePath, selectedSource, packageVersion.ToNormalizedString(), packageVersion.ToFullString(), packageVersion.Metadata, this.IncludeSymbols);
                 this.nuGetVersionProvider.Save(versionFilePath, referencedPackageVersionFilePath, fullPackageVersion);
@@ -575,7 +591,7 @@ public class PreparePublishTask : Task
             return null;
         }
 
-        if (!Git.ReleaseTagFormat.Create(this.ReleaseTagFormat).TryGet(out var releaseTagFormat, out var formatError))
+        if (!Git.ReleaseTagFormat.Create(this.ReleaseTagFormat, this.ReleaseMarkerPrefix).TryGet(out var releaseTagFormat, out var formatError))
         {
             this.logger.LogWarning($"SPP: {formatError}");
             return null;
@@ -608,7 +624,10 @@ public class PreparePublishTask : Task
 
         if (gitReleaseHistory.BaseVersion == null)
         {
-            this.logger.LogMessage($"SPP: No stable release tag matching {releaseTagFormat.Glob} is merged into HEAD, versioning as without {nameof(this.ReleaseTagFormat)}.");
+            var takenText = gitReleaseHistory.TakenVersions.Count > 0
+                ? $"versioning without a base, above the taken versions of the line ({gitReleaseHistory.TakenVersions.Count} release tags and pending markers are not merged)"
+                : $"versioning as without {nameof(this.ReleaseTagFormat)}";
+            this.logger.LogMessage($"SPP: No stable release tag matching {releaseTagFormat.Glob} or pending marker matching {releaseTagFormat.MarkerGlob} is merged into HEAD, {takenText}.");
         }
 
         return gitReleaseHistory;
