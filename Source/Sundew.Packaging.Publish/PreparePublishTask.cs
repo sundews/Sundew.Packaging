@@ -70,7 +70,7 @@ public class PreparePublishTask : Task
         this.nuGetLogger = new NuGetToLoggerAdapter(this.logger);
         this.nuGetSettingsInitializationCommand = new NuGetSettingsInitializationCommand(settingsFactory, this.fileSystem);
         this.publishInfoProvider = new PublishInfoProvider(this.fileSystem, this.logger);
-        this.packageVersioner = packageVersioner ?? new PackageVersioner(new PackageExistsCommand(this.nuGetLogger), new LatestPackageVersionCommand(this.logger, this.nuGetLogger), this.logger);
+        this.packageVersioner = packageVersioner ?? new PackageVersioner(new PackageExistsCommand(this.nuGetLogger, this.logger), new LatestPackageVersionCommand(this.logger, this.nuGetLogger), this.logger);
         this.nuGetVersionProvider = nuGetVersionProvider ?? new NuGetVersionProvider(this.fileSystem, this.logger);
         this.prereleaseDateTimeProvider = new PrereleaseDateTimeProvider(this.fileSystem, dateTime ?? new DateTimeProvider(), this.logger);
         this.latestVersionSourcesCommand = new LatestVersionSourcesCommand(this.fileSystem);

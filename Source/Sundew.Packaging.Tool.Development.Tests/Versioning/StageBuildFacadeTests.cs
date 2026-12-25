@@ -41,6 +41,7 @@ public class StageBuildFacadeTests
     private IStageBuildLogger stageBuildLogger = null!;
     private INuGetSettingsInitializationCommand nuGetSettingsInitializationCommand = null!;
     private IProjectPackageInfoProvider projectPackageInfoProvider = null!;
+    private ILatestPackageVersionCommand latestPackageVersionCommand = null!;
     private StageBuildFacade testee = null!;
 
     [SetUp]
@@ -51,19 +52,19 @@ public class StageBuildFacadeTests
         this.stageBuildLogger = New.Mock<IStageBuildLogger>();
         this.nuGetSettingsInitializationCommand = New.Mock<INuGetSettingsInitializationCommand>();
         this.projectPackageInfoProvider = New.Mock<IProjectPackageInfoProvider>();
-        var latestPackageVersionCommand = New.Mock<ILatestPackageVersionCommand>();
+        this.latestPackageVersionCommand = New.Mock<ILatestPackageVersionCommand>();
         var dateTime = New.Mock<IDateTime>();
         dateTime.SetupGet(x => x.UtcNow).Returns(BuildDateTime);
         this.nuGetSettingsInitializationCommand.Setup(x => x.Initialize(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .Returns(new NuGetSettings(new PackageSource(LocalSource), New.Mock<ISettings>(), Array.Empty<PackageSource>()));
         this.stageBuildLogger.Setup(x => x.ReportMessage(It.IsAny<string>())).Callback<string>(this.messages.Add);
-        latestPackageVersionCommand.Setup(x => x.GetLatestMajorMinorVersion(PackageId, It.IsAny<IReadOnlyList<PackageSource>>(), It.IsAny<NuGetVersion>(), false, false))
+        this.latestPackageVersionCommand.Setup(x => x.GetLatestMajorMinorVersion(PackageId, It.IsAny<IReadOnlyList<PackageSource>>(), It.IsAny<NuGetVersion>(), false, false))
             .Returns<string, IReadOnlyList<PackageSource>, NuGetVersion, bool, bool>((id, sources, version, includePatch, allowPrerelease) =>
                 Task.FromResult(version.Major == 18 && version.Minor == 0 ? NuGetVersion.Parse("18.0.3") : null));
         this.ArrangeProjectVersion("18.0.0");
         this.testee = new StageBuildFacade(
             this.projectPackageInfoProvider,
-            new PackageVersioner(New.Mock<IPackageExistsCommand>(), latestPackageVersionCommand, New.Mock<ILogger>()),
+            new PackageVersioner(New.Mock<IPackageExistsCommand>(), this.latestPackageVersionCommand, New.Mock<ILogger>()),
             this.nuGetSettingsInitializationCommand,
             dateTime,
             this.fileSystem,
@@ -161,6 +162,19 @@ public class StageBuildFacadeTests
         await this.testee.GetVersionAsync(CreateVerb("refs/heads/release/18.1", outputFormats: ["{Version}"], patchStep: patchStep));
 
         this.messages.Should().Equal(expectedVersion);
+    }
+
+    [Test]
+    public async Task GetVersionAsync_When_AFeedCannotBeReached_Then_VersioningExceptionShouldBeThrownWithoutOutput()
+    {
+        this.latestPackageVersionCommand.Setup(x => x.GetLatestMajorMinorVersion(PackageId, It.IsAny<IReadOnlyList<PackageSource>>(), It.IsAny<NuGetVersion>(), false, false))
+            .ThrowsAsync(new VersioningException("unreachable"));
+
+        var act = () => this.testee.GetVersionAsync(CreateVerb("refs/heads/release/18.0"));
+
+        (await act.Should().ThrowAsync<VersioningException>()).Which.Message.Should().Be("unreachable");
+        this.messages.Should().BeEmpty();
+        this.stageBuildLogger.Verify(x => x.Exception(It.IsAny<Exception>()), Times.Never);
     }
 
     [Test]

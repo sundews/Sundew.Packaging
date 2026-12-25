@@ -56,6 +56,8 @@ For example it would be possible to create additional build configurations withi
 ### **3.6 Versioning**
 Local source packages are per default versioned as prerelease package and will have a postfix appended to the configured version number: **u&lt;UTC-TIME&gt;-pre**
 
+When a feed cannot be read, e.g. offline, a build with Sundew.Packaging.Publish gives a warning and determines the version without that feed, so the version may be too low.
+
 ### **3.7 Debugging support**
 Local builds by default output .pdb files to the default symbol cache directory **%LocalAppData%\Temp\SymbolCache)**.
 To change the symbol cache directory, set the **SppSymbolCacheDir** MSBuild property or configure in NuGet.config under "config" - add - "symbolCacheDir"
@@ -513,7 +515,11 @@ while a version step that needs restored projects (e.g. ```sva --projects``` of 
 checkout (fetch-depth 0) -> ```spt stage``` -> restore with the feeds of the stage -> ```vnr prepare``` (the release base, under a lease) -> ```sva --projects --base sources``` (none, patch, minor or major) -> ```vnr conclude``` (or ```spt version``` for the stage ```none``` and without Versioneer)
 -> ```spt release-notes``` -> one ```dotnet build -p:SppForceVersion=<fullVersion> -p:SppReleaseNotesFile=release-notes.md``` -> test -> ```spt push``` -> ```gh release create v.<version> --notes-file release-notes.md``` (creates the tag at the built commit)
 
-```stage-build``` is unchanged.
+```stage-build``` still does both in one step.
+
+When a feed that is needed for the version cannot be reached, ```stage-build``` and ```version``` stop with a non-zero exit code and give no version, because without the versions of that feed it could be too low (e.g. one that is already released).
+A feed that answers with one of these errors is set up wrongly. It is only a warning, and the version is determined without it: its address is a push address and no feed (400, 404 or 405: give the feed as **{LatestVersionUri}**, see [4.1](#41-staging-sources-with-stage-matchers)),
+or it needs a login (401: ```spt``` reads the feeds without credentials). No feed is read with a valid ```--force-version``` or ```--version-format```, with the versioning modes **AlwaysIncrementPatch** and **NoChange**, and for a stable version with **IncrementPatchIfStableExistForPrerelease**.
 
 ### **4.1 spt stage**
 * Takes the stage selection options of ```stage-build``` (```--stage```, ```--production```, ```--integration```, ```--development```, ```--no-stage```, ```--build-promotion-input```, ```--build-promotion-regex```),
@@ -582,7 +588,7 @@ checkout (fetch-depth 0) -> ```spt stage``` -> restore with the feeds of the sta
 * Output names: all names of ```stage-build``` (```{Version}```, ```{FullVersion}```, the version parts, ```{PackageId}```, ```{Stage}```, the properties of the stage, ...) plus **{Bump}** (```none```, ```patch```, ```minor``` or ```major```), **{Base}** (the base version, or empty) and **{Hotfix}** (```true``` when the version is a hotfix of the base, else ```false```).
   The stage file has no API keys, so **{ApiKey}** and **{SymbolsApiKey}** are only available from ```spt stage```.
 * The exit code is non-zero when no version could be computed: an unreadable stage file, a stage file with another schema, an unknown bump, a base that is not a version, a project version that cannot be parsed, a stage whose feed or push source is disabled (```-```),
-  an invalid ```--patch-step```, ```--hotfix``` or ```--marker-prefix```, or a refused hotfix (its room is taken or full, ```--hotfix true``` with step 1, without a base, with a minor or major bump or a version format, or a hotfix detected in a stable stage that moves to a newer line).
+  an invalid ```--patch-step```, ```--hotfix``` or ```--marker-prefix```, or a refused hotfix (its room is taken or full, ```--hotfix true``` with step 1, without a base, with a minor or major bump or a version format, or a hotfix detected in a stable stage that moves to a newer line), or a feed of the stage that cannot be reached.
 
 ### **4.3 spt release-notes**
 * Writes the release notes of the ```Release-Note:``` trailers of the commits in the history of HEAD, as Sundew.Packaging.Publish makes them with **SppReleaseTagFormat** (see [3.8](#38-release-tags-and-release-notes)): one line per Major.Minor, newest first, ```M.m - note, note```,

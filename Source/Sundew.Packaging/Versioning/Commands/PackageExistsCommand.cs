@@ -26,14 +26,18 @@ using Sundew.Base.Collections;
 public class PackageExistsCommand : IPackageExistsCommand
 {
     private readonly ILogger logger;
+    private readonly SourceReader sourceReader;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PackageExistsCommand"/> class.
     /// </summary>
-    /// <param name="logger">The logger.</param>
-    public PackageExistsCommand(ILogger logger)
+    /// <param name="logger">The NuGet logger.</param>
+    /// <param name="versioningLogger">The logger for the sources that cannot be read.</param>
+    /// <param name="failOnUnreachableSource">if set to <c>true</c> a source that cannot be reached throws a <see cref="VersioningException"/>, otherwise it is a warning, as in <see cref="LatestPackageVersionCommand"/>.</param>
+    public PackageExistsCommand(ILogger logger, Logging.ILogger? versioningLogger = null, bool failOnUnreachableSource = false)
     {
         this.logger = logger;
+        this.sourceReader = new SourceReader(versioningLogger, failOnUnreachableSource);
     }
 
     /// <summary>
@@ -43,11 +47,12 @@ public class PackageExistsCommand : IPackageExistsCommand
     /// <param name="semanticVersion">The semantic version.</param>
     /// <param name="packageSources">The package sources.</param>
     /// <returns>An async task with a value indicating whether the package exists.</returns>
-    /// <exception cref="System.NotSupportedException">Thrown when no NuGet resource could be found.</exception>
+    /// <exception cref="VersioningException">A source could not be reached and must be.</exception>
     public async Task<bool> ExistsAsync(string packageId, SemanticVersion semanticVersion, IReadOnlyList<PackageSource> packageSources)
     {
-        return (await packageSources.SelectAsync(
-            Parallelism.Default,
+        return (await this.sourceReader.ReadAsync(
+            packageId,
+            packageSources,
             async x =>
             {
                 var resourceAsync = await Repository.Factory.GetCoreV3(x)
@@ -63,6 +68,6 @@ public class PackageExistsCommand : IPackageExistsCommand
                 }
 
                 throw new NotSupportedException($"{nameof(RemoteV3FindPackageByIdResource)} not supported.");
-            })).Any(x => x);
+            }).ConfigureAwait(false)).Any(x => x);
     }
 }

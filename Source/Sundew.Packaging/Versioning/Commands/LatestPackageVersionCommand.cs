@@ -32,16 +32,20 @@ public class LatestPackageVersionCommand : ILatestPackageVersionCommand
     private const string DeterminingVersionsFromSources = "Determining the versions of the line from sources: ";
     private readonly ILogger nuGetLogger;
     private readonly Logging.ILogger? logger;
+    private readonly SourceReader sourceReader;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LatestPackageVersionCommand"/> class.
     /// </summary>
     /// <param name="logger">The logger.</param>
     /// <param name="nuGetLogger">The nu get logger.</param>
-    public LatestPackageVersionCommand(Logging.ILogger? logger, ILogger nuGetLogger)
+    /// <param name="failOnUnreachableSource">if set to <c>true</c> a source that cannot be reached throws a <see cref="VersioningException"/>, because the version could be too low without it.
+    /// Otherwise it is only a warning, so that local builds work offline. A source that answers, but is set up wrongly (its address is not a feed or it needs a login), is a warning in both cases.</param>
+    public LatestPackageVersionCommand(Logging.ILogger? logger, ILogger nuGetLogger, bool failOnUnreachableSource = false)
     {
         this.nuGetLogger = nuGetLogger;
         this.logger = logger;
+        this.sourceReader = new SourceReader(logger, failOnUnreachableSource);
     }
 
     /// <summary>
@@ -104,31 +108,19 @@ public class LatestPackageVersionCommand : ILatestPackageVersionCommand
 
     private async Task<IEnumerable<NuGetVersion>> GetAllVersionsAsync(string packageId, IReadOnlyList<PackageSource> sources)
     {
-        return (await sources.SelectAsync(
-                Parallelism.Default,
-                async packageSource =>
-                {
-                    try
-                    {
-                        var resourceAsync = await Repository.Factory.GetCoreV3(packageSource)
-                            .GetResourceAsync<FindPackageByIdResource>(CancellationToken.None).ConfigureAwait(false);
-                        return await resourceAsync.GetAllVersionsAsync(
-                            packageId,
-                            new SourceCacheContext { NoCache = true, RefreshMemoryCache = true },
-                            this.nuGetLogger,
-                            CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        return null;
-                    }
-                    catch (Exception e)
-                    {
-                        this.logger?.LogMessage($"SPP: Failed to retrieve version from source: {packageSource}, with exception: {e}");
-                        return default;
-                    }
-                }))
-                .Where(x => x != default)
-                .SelectMany(x => x);
+        var versions = await this.sourceReader.ReadAsync(
+            packageId,
+            sources,
+            async packageSource =>
+            {
+                var resourceAsync = await Repository.Factory.GetCoreV3(packageSource)
+                    .GetResourceAsync<FindPackageByIdResource>(CancellationToken.None).ConfigureAwait(false);
+                return await resourceAsync.GetAllVersionsAsync(
+                    packageId,
+                    new SourceCacheContext { NoCache = true, RefreshMemoryCache = true },
+                    this.nuGetLogger,
+                    CancellationToken.None).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        return versions.SelectMany(x => x ?? Enumerable.Empty<NuGetVersion>());
     }
 }

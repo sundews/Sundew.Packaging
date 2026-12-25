@@ -39,7 +39,7 @@ public interface IPackageVersioner
     /// They count for the automatic modes and for <see cref="VersioningMode.IncrementPatchIfStableExistForPrerelease"/> as if the feeds contained them, and a hotfix must not find one in its room.</param>
     /// <param name="reservedVersions">Those of the taken versions that are only reserved by a pending marker, which the messages then say, or <c>null</c>.</param>
     /// <returns>The semantic version.</returns>
-    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format.</exception>
+    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format, or a source could not be reached.</exception>
     NuGetVersion GetVersion(
         string packageId,
         NuGetVersion nuGetVersion,

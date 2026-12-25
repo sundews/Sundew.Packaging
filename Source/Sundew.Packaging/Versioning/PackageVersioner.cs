@@ -71,7 +71,7 @@ public class PackageVersioner : IPackageVersioner
     /// They count for the automatic modes and for <see cref="VersioningMode.IncrementPatchIfStableExistForPrerelease"/> as if the feeds contained them, and a hotfix must not find one in its room.</param>
     /// <param name="reservedVersions">Those of the taken versions that are only reserved by a pending marker, which the messages then say, or <c>null</c>.</param>
     /// <returns>The version.</returns>
-    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format.</exception>
+    /// <exception cref="VersioningException">A hotfix is refused, because its room is taken or full, it has no stable base, or it has a version format, or a source could not be reached.</exception>
     public NuGetVersion GetVersion(
         string packageId,
         NuGetVersion nuGetVersion,
@@ -197,8 +197,7 @@ public class PackageVersioner : IPackageVersioner
         IReadOnlyList<NuGetVersion>? reservedVersions)
     {
         var latestVersionTask = this.latestPackageVersionCommand.GetLatestMajorMinorVersion(packageId, latestVersionSources, nugetVersion, false, false);
-        latestVersionTask.Wait();
-        var latestVersion = this.GetLatestVersion(latestVersionTask.Result, releasedVersion, takenVersions, reservedVersions, nugetVersion, false);
+        var latestVersion = this.GetLatestVersion(latestVersionTask.GetAwaiter().GetResult(), releasedVersion, takenVersions, reservedVersions, nugetVersion, false);
         var patch = latestVersion == null ? nugetVersion.Patch : PatchStep.GetBoundary(latestVersion.Patch, patchStep);
         latestVersion ??= nugetVersion;
         if (selectedSource.IsStableRelease)
@@ -235,8 +234,7 @@ public class PackageVersioner : IPackageVersioner
         }
 
         var feedVersionsTask = this.latestPackageVersionCommand.GetMajorMinorVersions(packageId, latestVersionSources, baseVersion, false);
-        feedVersionsTask.Wait();
-        var versionsInRoom = (feedVersionsTask.Result ?? Array.Empty<NuGetVersion>())
+        var versionsInRoom = (feedVersionsTask.GetAwaiter().GetResult() ?? Array.Empty<NuGetVersion>())
             .Concat(takenVersions ?? Array.Empty<NuGetVersion>())
             .Where(x => !x.IsPrerelease && PatchStep.IsInRoom(x, baseVersion, patchStep))
             .Select(x => x.ToNormalizedString())
@@ -274,8 +272,7 @@ public class PackageVersioner : IPackageVersioner
         IReadOnlyList<NuGetVersion>? reservedVersions)
     {
         var latestVersionTask = this.latestPackageVersionCommand.GetLatestMajorMinorVersion(packageId, latestVersionSources, nugetVersion, true, false);
-        latestVersionTask.Wait();
-        var latestVersion = this.GetLatestVersion(latestVersionTask.Result, releasedVersion, takenVersions, reservedVersions, nugetVersion, true);
+        var latestVersion = this.GetLatestVersion(latestVersionTask.GetAwaiter().GetResult(), releasedVersion, takenVersions, reservedVersions, nugetVersion, true);
         var revisionIncrement = 1;
         if (latestVersion == null)
         {
@@ -309,8 +306,7 @@ public class PackageVersioner : IPackageVersioner
         }
 
         var packageExistsTask = this.packageExistsCommand.ExistsAsync(packageId, nugetVersion, latestVersionSources);
-        packageExistsTask.Wait();
-        var exists = packageExistsTask.Result;
+        var exists = packageExistsTask.GetAwaiter().GetResult();
         var stableVersion = new NuGetVersion(nugetVersion.Major, nugetVersion.Minor, nugetVersion.Patch);
         if (!exists && takenVersions?.Contains(stableVersion, VersionComparer.Version) == true)
         {

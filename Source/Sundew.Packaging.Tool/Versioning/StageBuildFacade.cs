@@ -173,6 +173,11 @@ public class StageBuildFacade
 
             this.stageBuildLogger.ReportMessage($"Could not parse package version: {packageInfo.PackageVersion}");
         }
+        catch (VersioningException)
+        {
+            // The message says it all, and the caller reports it.
+            throw;
+        }
         catch (Exception e)
         {
             this.stageBuildLogger.Exception(e);

@@ -103,11 +103,10 @@ public static class Program
             {
                 var consoleReporter = new ConsoleReporter(false);
                 var consoleLogger = new ConsoleLogger();
-                var nuGetToLoggerAdapter = new NuGetToLoggerAdapter(consoleLogger);
                 var fileSystem = new Sundew.Packaging.Versioning.IO.FileSystem();
                 var stageBuildFacade = new StageBuildFacade(
                     new ProjectPackageInfoProvider(consoleLogger),
-                    new PackageVersioner(new PackageExistsCommand(nuGetToLoggerAdapter), new LatestPackageVersionCommand(consoleLogger, nuGetToLoggerAdapter), consoleLogger),
+                    PackageVersionerFactory.Create(consoleLogger),
                     new NuGetSettingsInitializationCommand(),
                     new DateTimeProvider(),
                     fileSystem,
@@ -143,11 +142,10 @@ public static class Program
         {
             var consoleReporter = new ConsoleReporter(false);
             var consoleLogger = new ConsoleLogger();
-            var nuGetToLoggerAdapter = new NuGetToLoggerAdapter(consoleLogger);
             var fileSystem = new Sundew.Packaging.Versioning.IO.FileSystem();
             var versionFacade = new VersionFacade(
                 new ProjectPackageInfoProvider(consoleLogger),
-                new PackageVersioner(new PackageExistsCommand(nuGetToLoggerAdapter), new LatestPackageVersionCommand(consoleLogger, nuGetToLoggerAdapter), consoleLogger),
+                PackageVersionerFactory.Create(consoleLogger),
                 new NuGetSettingsInitializationCommand(),
                 new DateTimeProvider(),
                 fileSystem,
@@ -236,6 +234,10 @@ public static class Program
         try
         {
             await action();
+        }
+        catch (VersioningException exception)
+        {
+            return R.Error(ParserError.From(exception.Message));
         }
         catch (Exception exception)
         {
